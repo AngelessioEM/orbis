@@ -1,7 +1,7 @@
 /* Service worker di Orbis: tiene l'app disponibile anche senza internet.
    Strategia: prima la rete (così gli aggiornamenti arrivano subito), se manca internet usa la copia salvata. */
-const CACHE = 'orbis-v4';
-const FILE = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
+const CACHE = 'orbis-v5';
+const FILE = ['./', 'index.html', 'style.css', 'app.js', 'creafile.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

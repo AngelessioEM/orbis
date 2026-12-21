@@ -352,7 +352,7 @@ function iniziaAccount() {
 
 
 /* ======================= aggiornamenti ======================= */
-const VERSIONE = 3;
+const VERSIONE = 4;
 let ultimoControllo = 0, nuovaVersione = 0;
 async function cercaAggiornamento(forza) {
   if (location.protocol === 'file:') return 0;
@@ -502,9 +502,10 @@ function renderChat() {
     }
     h += '</div>';
   }
-  S.chat.forEach(x => {
+  S.chat.forEach((x, mi) => {
     h += '<div class="msg ' + x.r + '"><div class="fumetto">' + md(x.t) + '</div>';
-    (x.az || []).forEach(a => {
+    (x.az || []).forEach((a, ai) => {
+      if (a.file) { h += '<button class="chip file" data-az="scarica-file" data-m="' + mi + '" data-k="' + ai + '">⬇ ' + esc(a.t) + '</button>'; return; }
       h += '<button class="chip ' + (a.ok ? '' : 'no') + '" data-az="vai" data-vista="' + esc(a.vai || 'chat') + '">' + (a.ok ? '✓ ' : '') + esc(a.t) + '</button>';
     });
     h += '</div>';
@@ -512,7 +513,7 @@ function renderChat() {
   m.innerHTML = h;
   const sugg = $('#suggerimenti');
   const lista = [['Cosa ho oggi?', 'Cosa ho in agenda oggi e nei prossimi giorni?', 1], ['Ricordami…', 'Ricordami domani alle 18 di ', 0],
-    ['Segna un appunto', 'Salva un appunto: ', 0], ['Aiutami a studiare', 'Aiutami a studiare: ', 0], ['Raccontami una curiosità', 'Raccontami una curiosità interessante', 1]];
+    ['Segna un appunto', 'Salva un appunto: ', 0], ['Aiutami a studiare', 'Aiutami a studiare: ', 0], ['Crea un file', 'Crea una presentazione PowerPoint su: ', 0], ['Raccontami una curiosità', 'Raccontami una curiosità interessante', 1]];
   sugg.innerHTML = S.chat.length > 8 ? '' : lista.map(x => '<button data-az="sugg" data-t="' + esc(x[1]) + '" data-invia="' + x[2] + '">' + esc(x[0]) + '</button>').join('');
   if (S.chat.length) giuChat(); else m.scrollTop = 0;
 }
@@ -528,13 +529,18 @@ function sistemaPrompt() {
     '@@{"azione":"agenda","titolo":"Dentista","data":"2026-12-24","ora":"18:00","avviso":30,"ripeti":"no"}@@\n' +
     '(ora vuota "" se dura tutto il giorno; avviso = minuti prima, -1 per nessuno; ripeti = no, giorno, settimana o mese.)\n' +
     'Per salvare un appunto: @@{"azione":"appunto","titolo":"Idee regalo","testo":"..."}@@\n' +
+    'Se l’utente chiede di creare un documento Word, un foglio Excel o una presentazione PowerPoint, scrivi una breve risposta e poi UNA riga (tutta su una sola riga, con i ritorni a capo scritti come \\n dentro le stringhe JSON):\n' +
+    '@@{"azione":"file","tipo":"word","titolo":"Titolo","contenuto":"# Titolo sezione\\nTesto...\\n- elenco\\n## Sottotitolo\\nTesto"}@@\n' +
+    '@@{"azione":"file","tipo":"excel","titolo":"Spese","righe":[["Voce","Importo"],["Affitto",500],["Totale","=SUM(B2:B2)"]]}@@ (la prima riga è l’intestazione; i numeri senza virgolette; formule con =)\n' +
+    '@@{"azione":"file","tipo":"ppt","titolo":"Titolo","slide":[{"titolo":"Slide 1","punti":["punto uno","punto due"]}]}@@ (da 4 a 10 slide, al massimo 6 punti brevi per slide)\n' +
+    'Il contenuto dei file deve essere completo e ben scritto, non un segnaposto. Non ripetere il contenuto del file nella risposta a parole: di’ solo che è pronto. L’utente lo scarica con un tocco.\n' +
     'Calcola tu le date relative (domani, venerdì…) a partire da oggi. Se manca un dato indispensabile (data o ora), chiedilo senza scrivere l’azione. ' +
     'Scrivi le righe @@ solo se stai davvero eseguendo l’azione, e conferma a parole ciò che hai fatto. Non inventare impegni che non sono nell’elenco. Se non sai una cosa, dillo.';
 }
 
 function estraiAzioni(t) {
   const azioni = [];
-  const pulito = t.replace(/@@\s*(\{[\s\S]*?\})\s*@@/g, (m, j) => { try { azioni.push(JSON.parse(j)); } catch (e) { /* riga non valida */ } return ''; }).trim();
+  const pulito = t.replace(/@@\s*(\{[\s\S]*?\})\s*@@/g, (m, j) => { try { azioni.push(JSON.parse(j)); } catch (e) { try { azioni.push(JSON.parse(j.replace(/\r?\n/g, '\\n'))); } catch (e2) { /* riga non valida */ } } return ''; }).trim();
   return { testo: pulito, azioni };
 }
 function eseguiAzione(a) {
@@ -547,6 +553,11 @@ function eseguiAzione(a) {
     const ripeti = ['giorno', 'settimana', 'mese'].indexOf(a.ripeti) >= 0 ? a.ripeti : 'no';
     S.eventi.push({ id: nuovoId(), titolo, data, ora, durata: 60, avviso, ripeti, note: '' }); salva('eventi');
     return { ok: true, t: 'In agenda: ' + titolo + ' · ' + fmtData(daYmd(data)) + (ora ? ' ore ' + ora : ''), vai: 'agenda' };
+  }
+  if (a.azione === 'file') {
+    let f = null; try { f = window.OrbisFile && window.OrbisFile.crea(a); } catch (e) { f = null; }
+    if (!f) return { ok: false, t: 'Non sono riuscita a creare il file: riprova.', vai: 'chat' };
+    return { ok: true, t: 'Scarica: ' + f.nome, file: { tipo: a.tipo, titolo: a.titolo, contenuto: a.contenuto, testo: a.testo, righe: a.righe, tabella: a.tabella, slide: a.slide } };
   }
   if (a.azione === 'appunto') {
     const titolo = String(a.titolo || 'Appunto').trim().slice(0, 100), testo = String(a.testo || '').trim().slice(0, 8000);
@@ -573,7 +584,8 @@ async function inviaMessaggio(testo) {
   m.insertAdjacentHTML('beforeend', '<div class="digita"><i></i><i></i><i></i></div>'); giuChat();
   try {
     const storia = S.chat.filter(x => x.r !== 'e').slice(-14).map(x => ({ role: x.r === 'u' ? 'user' : 'assistant', content: x.t }));
-    const grezzo = await chiediIA(storia, sistemaPrompt());
+    const vuoleFile = /\b(word|excel|powerpoint|power point|ppt|pptx|docx|xlsx|presentazione|slide|documento|foglio di calcolo|tabella)\b/i.test(testo);
+    const grezzo = await chiediIA(storia, sistemaPrompt(), vuoleFile ? { max: 4000, temp: 0.5 } : undefined);
     const ex = estraiAzioni(grezzo);
     const esiti = ex.azioni.map(eseguiAzione).filter(Boolean);
     const risposta = ex.testo || (esiti.length ? 'Fatto.' : 'Non so cosa rispondere: riprova.');
@@ -720,8 +732,8 @@ function creaIcs(lista) {
   L.push('END:VCALENDAR');
   return L.map(piegaIcs).join('\r\n') + '\r\n';
 }
-async function consegnaFile(nome, mime, testo) {
-  const blob = new Blob([testo], { type: mime + ';charset=utf-8' });
+async function consegnaFile(nome, mime, testo, msg) {
+  const blob = new Blob([testo], { type: typeof testo === 'string' ? mime + ';charset=utf-8' : mime });
   try {
     const file = new File([blob], nome, { type: mime });
     if (ios && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -733,7 +745,7 @@ async function consegnaFile(nome, mime, testo) {
   if (ios) { if (!window.open(url, '_blank')) location.href = url; }
   else { const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); }
   setTimeout(() => URL.revokeObjectURL(url), 90000);
-  toast(ios ? 'Se non si apre il Calendario, usa Condividi → Aggiungi al Calendario.' : 'File scaricato: aprilo per aggiungerlo al Calendario.', 4500);
+  toast(msg || (ios ? 'Se non si apre il Calendario, usa Condividi → Aggiungi al Calendario.' : 'File scaricato: aprilo per aggiungerlo al Calendario.'), 4500);
 }
 
 /* avvisi mentre l'app è aperta */
@@ -1085,6 +1097,12 @@ const AZ = {
     consegnaFile('Backup Orbis.json', 'application/json', JSON.stringify({ app: 'orbis-mobile', versione: 1, cfg, eventi: S.eventi, appunti: S.appunti, studio: S.studio }, null, 1));
   },
   'importa-backup': () => $('#file-backup').click(),
+  'scarica-file': el => {
+    const x = S.chat[parseInt(el.dataset.m, 10)], a = x && x.az && x.az[parseInt(el.dataset.k, 10)];
+    const f = a && a.file && window.OrbisFile.crea(a.file);
+    if (!f) { toast('Non riesco a ricreare il file.'); return; }
+    consegnaFile(f.nome, f.mime, f.dati, ios ? 'Scegli “Salva su File” o apri con l’app.' : 'File scaricato: lo trovi in Download.');
+  },
   'nuovo-evento-chat': () => { mostraVista('agenda'); foglioEvento(null); },
   'nuovo-appunto-chat': () => { mostraVista('appunti'); foglioAppunto(null); },
   'aggiorna-ora': () => { applicaAggiornamento(); },

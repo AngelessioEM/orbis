@@ -265,3 +265,5 @@ body.tastiera #mascotte-box{height:0;margin:0;opacity:0;pointer-events:none}
 .oggi-s{color:var(--tenue);font-size:14px;padding:2px 0 4px}
 .oggi-az{display:flex;gap:8px;margin-top:8px}
 .oggi-az button{flex:1;padding:8px;border-radius:12px;background:rgba(255,255,255,.1);border:1px solid var(--linea);color:var(--testo);font:inherit;font-size:14px}
+
+.chip.file{background:rgba(155,107,255,.18);border-color:rgba(199,162,255,.5);color:var(--acc2)}
