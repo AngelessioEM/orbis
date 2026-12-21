@@ -352,7 +352,7 @@ function iniziaAccount() {
 
 
 /* ======================= aggiornamenti ======================= */
-const VERSIONE = 2;
+const VERSIONE = 3;
 let ultimoControllo = 0, nuovaVersione = 0;
 async function cercaAggiornamento(forza) {
   if (location.protocol === 'file:') return 0;
@@ -470,9 +470,28 @@ function cresci() {
 }
 function giuChat() { const m = $('#messaggi'); m.scrollTop = m.scrollHeight; }
 
+function riepilogoOggi() {
+  const ora = new Date(), oggi = ymd(ora), hm = pad(ora.getHours()) + ':' + pad(ora.getMinutes());
+  const ev = eventiDelGiorno(oggi);
+  const futuri = ev.filter(e => !e.ora || e.ora >= hm), passati = ev.length - futuri.length;
+  const carte = S.studio.reduce((n, d) => n + daRipassare(d).length, 0);
+  const giorni = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+  let h = '<div class="oggi"><div class="oggi-t">Oggi · ' + giorni[ora.getDay()] + ' ' + ora.getDate() + '</div>';
+  if (ev.length) {
+    h += futuri.slice(0, 4).map(e => '<button class="oggi-r" data-az="vista" data-vista="agenda"><b>' + (e.ora ? esc(e.ora) : 'Tutto il giorno') + '</b> ' + esc(e.titolo) + '</button>').join('');
+    if (futuri.length > 4) h += '<div class="oggi-s">e altri ' + (futuri.length - 4) + ' impegni</div>';
+    if (!futuri.length) h += '<div class="oggi-s">Per oggi hai finito: ' + passati + (passati === 1 ? ' impegno già fatto.' : ' impegni già fatti.') + '</div>';
+  } else {
+    const p = elencoProssimi(ymd(aggiungiGiorni(ora, 1)), 14, 1)[0];
+    h += '<div class="oggi-s">Niente in agenda oggi.' + (p ? ' Il prossimo: <b>' + esc(p.titolo) + '</b> (' + esc(p.data.slice(8) + '/' + p.data.slice(5, 7)) + (p.ora ? ' alle ' + esc(p.ora) : '') + ').' : '') + '</div>';
+  }
+  if (carte) h += '<button class="oggi-r" data-az="vista" data-vista="studio"><b>' + carte + '</b> ' + (carte === 1 ? 'carta' : 'carte') + ' da ripassare</button>';
+  h += '<div class="oggi-az"><button data-az="nuovo-evento-chat">+ Impegno</button><button data-az="nuovo-appunto-chat">+ Appunto</button></div></div>';
+  return h;
+}
 function renderChat() {
   const m = $('#messaggi');
-  let h = '';
+  let h = riepilogoOggi();
   if (!S.chat.length) {
     const nome = S.cfg.nome ? ', ' + esc(S.cfg.nome) : '';
     h += '<div class="benvenuto"><h3>Ciao' + nome + '!</h3><p>Sono Orbis. Puoi scrivermi o parlarmi: segno impegni in agenda, salvo appunti, ti aiuto a studiare e rispondo alle tue domande.</p>';
@@ -495,7 +514,7 @@ function renderChat() {
   const lista = [['Cosa ho oggi?', 'Cosa ho in agenda oggi e nei prossimi giorni?', 1], ['Ricordami…', 'Ricordami domani alle 18 di ', 0],
     ['Segna un appunto', 'Salva un appunto: ', 0], ['Aiutami a studiare', 'Aiutami a studiare: ', 0], ['Raccontami una curiosità', 'Raccontami una curiosità interessante', 1]];
   sugg.innerHTML = S.chat.length > 8 ? '' : lista.map(x => '<button data-az="sugg" data-t="' + esc(x[1]) + '" data-invia="' + x[2] + '">' + esc(x[0]) + '</button>').join('');
-  giuChat();
+  if (S.chat.length) giuChat(); else m.scrollTop = 0;
 }
 
 function sistemaPrompt() {
@@ -1066,6 +1085,8 @@ const AZ = {
     consegnaFile('Backup Orbis.json', 'application/json', JSON.stringify({ app: 'orbis-mobile', versione: 1, cfg, eventi: S.eventi, appunti: S.appunti, studio: S.studio }, null, 1));
   },
   'importa-backup': () => $('#file-backup').click(),
+  'nuovo-evento-chat': () => { mostraVista('agenda'); foglioEvento(null); },
+  'nuovo-appunto-chat': () => { mostraVista('appunti'); foglioAppunto(null); },
   'aggiorna-ora': () => { applicaAggiornamento(); },
   'cerca-agg': async el => {
     el.disabled = true; el.textContent = 'Controllo…';

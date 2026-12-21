@@ -257,3 +257,11 @@ body.tastiera #mascotte-box{height:0;margin:0;opacity:0;pointer-events:none}
   padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,#2f8f6b,#1f6f55);box-shadow:0 10px 30px rgba(0,0,0,.5);font-weight:600;font-size:15px}
 .aggiorna[hidden]{display:none}
 .aggiorna button{flex:none;background:rgba(255,255,255,.22);padding:7px 14px;border-radius:10px;color:#fff;font:inherit;border:0}
+
+.oggi{margin:4px 0 12px;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.07);border:1px solid var(--linea)}
+.oggi-t{font-weight:700;margin-bottom:6px}
+.oggi-r{display:block;width:100%;text-align:left;padding:7px 0;border:0;background:none;color:var(--testo);font:inherit;font-size:15px;border-top:1px solid var(--linea)}
+.oggi-r b{color:var(--acc2);margin-right:6px}
+.oggi-s{color:var(--tenue);font-size:14px;padding:2px 0 4px}
+.oggi-az{display:flex;gap:8px;margin-top:8px}
+.oggi-az button{flex:1;padding:8px;border-radius:12px;background:rgba(255,255,255,.1);border:1px solid var(--linea);color:var(--testo);font:inherit;font-size:14px}
