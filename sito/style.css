@@ -252,3 +252,8 @@ body.tastiera #mascotte-box{height:0;margin:0;opacity:0;pointer-events:none}
 .segmenti{display:flex;gap:6px;margin:0 0 12px;padding:4px;border-radius:14px;background:rgba(10,4,24,.5);border:1px solid var(--linea)}
 .segmenti button{flex:1;padding:9px 6px;border:0;border-radius:10px;background:none;color:var(--tenue);font:inherit;font-size:15px}
 .segmenti button.attiva{background:var(--acc);color:#fff}
+
+.aggiorna{position:fixed;left:12px;right:12px;bottom:calc(var(--giu) + 78px);z-index:70;display:flex;gap:10px;align-items:center;justify-content:space-between;
+  padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,#2f8f6b,#1f6f55);box-shadow:0 10px 30px rgba(0,0,0,.5);font-weight:600;font-size:15px}
+.aggiorna[hidden]{display:none}
+.aggiorna button{flex:none;background:rgba(255,255,255,.22);padding:7px 14px;border-radius:10px;color:#fff;font:inherit;border:0}

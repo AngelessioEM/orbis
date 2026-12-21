@@ -350,6 +350,35 @@ function iniziaAccount() {
   verificaSessione();
 }
 
+
+/* ======================= aggiornamenti ======================= */
+const VERSIONE = 2;
+let ultimoControllo = 0, nuovaVersione = 0;
+async function cercaAggiornamento(forza) {
+  if (location.protocol === 'file:') return 0;
+  if (!forza && Date.now() - ultimoControllo < 10 * 60 * 1000) return nuovaVersione;
+  ultimoControllo = Date.now();
+  try {
+    const r = await fetch('versione.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return nuovaVersione;
+    const j = await r.json();
+    if (j && Number(j.versione) > VERSIONE) { nuovaVersione = Number(j.versione); mostraAggiornamento(j.note); }
+    else nuovaVersione = 0;
+  } catch (e) { /* offline: niente avviso */ }
+  return nuovaVersione;
+}
+function mostraAggiornamento(note) {
+  const b = $('#aggiorna'); if (!b) return;
+  $('#aggiorna-testo').textContent = 'C’è una nuova versione di Orbis' + (note ? ': ' + String(note).slice(0, 80) : '.');
+  b.hidden = false;
+}
+async function applicaAggiornamento() {
+  // i dati (localStorage) non vengono toccati: si svuota solo la copia dei file dell'app
+  try { if (window.caches) { const k = await caches.keys(); await Promise.all(k.map(x => caches.delete(x))); } } catch (e) { /* niente */ }
+  try { if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } } catch (e) { /* niente */ }
+  location.reload();
+}
+
 /* ======================= voce ======================= */
 const haVoce = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
 function sbloccaVoce() {
@@ -976,6 +1005,7 @@ function renderImpostazioni() {
     '<button class="btn largo" data-az="crea-codice">Crea il codice</button><div id="zona-codice"></div>' +
     '<div class="campo"><label>Hai ricevuto un codice?</label><input id="in-codice" placeholder="Incolla qui il codice ORBIS1.…" autocapitalize="off" autocorrect="off"></div><button class="btn largo" data-az="applica-codice">Applica il codice</button></div>';
   }
+  h += '<div class="card"><h3>Versione</h3><p>Orbis versione ' + VERSIONE + '. I tuoi dati non vengono toccati dagli aggiornamenti.</p><button class="btn largo" data-az="cerca-agg">Cerca aggiornamenti</button></div>';
   h += '<div class="card"><h3>I tuoi dati</h3><p>Tutto resta su questo telefono. Fai ogni tanto un backup: se cancelli i dati del browser, li perdi.</p>' +
     '<div class="azioni"><button class="btn" data-az="esporta-backup">Esporta backup</button><button class="btn" data-az="importa-backup">Importa backup</button></div>' +
     '<input id="file-backup" type="file" accept=".json,application/json" hidden>' +
@@ -1036,6 +1066,13 @@ const AZ = {
     consegnaFile('Backup Orbis.json', 'application/json', JSON.stringify({ app: 'orbis-mobile', versione: 1, cfg, eventi: S.eventi, appunti: S.appunti, studio: S.studio }, null, 1));
   },
   'importa-backup': () => $('#file-backup').click(),
+  'aggiorna-ora': () => { applicaAggiornamento(); },
+  'cerca-agg': async el => {
+    el.disabled = true; el.textContent = 'Controllo…';
+    const v = await cercaAggiornamento(true);
+    el.disabled = false; el.textContent = 'Cerca aggiornamenti';
+    toast(v ? 'Trovata la versione ' + v + '. Tocca “Aggiorna” in alto.' : 'Hai già l’ultima versione.', 3500);
+  },
   'acc-modo': el => { impostaModoAcc(el.dataset.m); $('#acc-errore').textContent = ''; },
   esci: async () => {
     if (!confirm('Uscire da questo telefono? Per rientrare serviranno email e password.')) return;
@@ -1120,7 +1157,7 @@ function avvia() {
   if (haVoce) { try { speechSynthesis.onvoiceschanged = () => { if (vistaCorr === 'impostazioni' && !sheetAperto) renderImpostazioni(); }; } catch (e) { /* niente */ } }
 
   window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); installEvt = ev; if (vistaCorr === 'impostazioni') renderImpostazioni(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) fermaVoce(); else { controllaAvvisi(); if (modoAccount && !bloccata) verificaSessione(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) fermaVoce(); else { controllaAvvisi(); cercaAggiornamento(false); if (modoAccount && !bloccata) verificaSessione(); } });
 
   // codice di configurazione nel link (#setup=…)
   if (location.hash.indexOf('#setup=') === 0) {
@@ -1132,6 +1169,7 @@ function avvia() {
   $('#acc-form').addEventListener('submit', inviaAccesso);
   mostraVista('chat');
   if (modoAccount) iniziaAccount();
+  setTimeout(() => cercaAggiornamento(false), 2500);
   setTimeout(() => Mascotte.reagisci('saluta', 3800), 700);
   setInterval(controllaAvvisi, 20000); controllaAvvisi();
   (function curiosa() {
