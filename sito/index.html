@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Orbis</title>
+<meta name="theme-color" content="#1a0b2e">
+<meta name="description" content="Orbis: la tua assistente personale con voce, agenda, appunti e studio.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Orbis">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- CHAT -->
+  <main id="v-chat" class="vista">
+    <div class="barra-alta">
+      <div class="titolo-app">Orbis</div>
+      <button class="btn-icona" data-az="nuova-chat" aria-label="Nuova chat" title="Nuova chat">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </div>
+    <div id="mascotte-box" data-az="coccola" data-stato="idle">
+      <div class="anello-ascolto"></div>
+      <div class="pensiero"><i></i><i></i><i></i></div>
+      <svg id="masc" viewBox="0 0 220 240" data-stato="idle" aria-hidden="true">
+        <defs>
+          <radialGradient id="g-luce" cx="34%" cy="24%" r="68%">
+            <stop offset="0" stop-color="#fff" stop-opacity=".9"/>
+            <stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="g-ombra" cx="62%" cy="86%" r="78%">
+            <stop offset=".45" stop-color="#5a32a8" stop-opacity="0"/>
+            <stop offset="1" stop-color="#5a32a8" stop-opacity=".38"/>
+          </radialGradient>
+        </defs>
+        <ellipse class="m-ombra" cx="110" cy="228" rx="64" ry="9"/>
+        <g class="m-tutto">
+          <!-- piedi -->
+          <ellipse class="tinta" cx="86" cy="204" rx="25" ry="13"/>
+          <ellipse class="tinta" cx="134" cy="204" rx="25" ry="13"/>
+          <!-- braccio sinistro (sullo schermo) -->
+          <g class="m-b-sx">
+            <rect class="tinta" x="42" y="118" width="22" height="58" rx="11"/>
+            <circle class="tinta" cx="53" cy="176" r="14"/>
+          </g>
+          <!-- braccio destro (sullo schermo) -->
+          <g class="m-b-dx">
+            <rect class="tinta" x="156" y="118" width="22" height="58" rx="11"/>
+            <circle class="tinta" cx="167" cy="176" r="14"/>
+          </g>
+          <!-- corpo -->
+          <rect class="tinta" x="46" y="26" width="128" height="170" rx="64"/>
+          <rect x="46" y="26" width="128" height="170" rx="64" fill="url(#g-ombra)"/>
+          <rect x="46" y="26" width="128" height="170" rx="64" fill="url(#g-luce)"/>
+          <!-- guance -->
+          <ellipse class="guancia" cx="74" cy="124" rx="13" ry="8.5"/>
+          <ellipse class="guancia" cx="146" cy="124" rx="13" ry="8.5"/>
+          <!-- sopracciglia tristi -->
+          <g class="sopr-tristi">
+            <path d="M74 70 Q87 78 100 74"/><path d="M146 70 Q133 78 120 74"/>
+          </g>
+          <!-- occhi aperti -->
+          <g class="occhi-aperti"><g class="segui"><g class="blink">
+            <ellipse cx="88" cy="98" rx="11.5" ry="17" fill="#22112f"/>
+            <ellipse cx="132" cy="98" rx="11.5" ry="17" fill="#22112f"/>
+            <circle cx="84" cy="90" r="4.8" fill="#fff"/><circle cx="128" cy="90" r="4.8" fill="#fff"/>
+            <circle cx="93" cy="105" r="2.2" fill="#fff"/><circle cx="137" cy="105" r="2.2" fill="#fff"/>
+          </g></g></g>
+          <!-- occhi felici -->
+          <g class="occhi-felici">
+            <path d="M76 102 Q88 84 100 102"/><path d="M120 102 Q132 84 144 102"/>
+          </g>
+          <!-- occhi chiusi -->
+          <g class="occhi-chiusi">
+            <path d="M77 98 Q88 106 99 98"/><path d="M121 98 Q132 106 143 98"/>
+          </g>
+          <!-- bocche -->
+          <g class="bocca b-sorriso"><path d="M96 124 Q110 140 124 124"/></g>
+          <g class="bocca b-grande">
+            <path class="pieno" d="M92 120 Q110 124 128 120 Q125 150 110 150 Q95 150 92 120Z"/>
+            <ellipse class="lingua" cx="110" cy="142" rx="9" ry="5.5"/>
+          </g>
+          <g class="bocca b-triste"><path d="M97 137 Q110 124 123 137"/></g>
+          <g class="bocca b-o"><ellipse class="pieno" cx="110" cy="133" rx="7.5" ry="10"/></g>
+          <g class="bocca b-piatta"><path d="M101 131 L119 131"/></g>
+          <g class="bocca b-parla-a"><path class="pieno" d="M95 121 Q110 125 125 121 Q122 144 110 144 Q98 144 95 121Z"/></g>
+          <g class="bocca b-parla-b"><ellipse class="pieno" cx="110" cy="130" rx="9" ry="4.5"/></g>
+        </g>
+      </svg>
+    </div>
+    <div id="messaggi" class="messaggi"></div>
+    <div id="suggerimenti" class="suggerimenti"></div>
+    <form id="compositore" class="compositore" autocomplete="off">
+      <textarea id="campo" rows="1" placeholder="Scrivi o parla con Orbis…" enterkeyhint="send"></textarea>
+      <button type="button" id="btn-mic" class="btn-tondo" data-az="mic" aria-label="Parla">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <button type="submit" id="btn-invia" class="btn-tondo primario" aria-label="Invia">
+        <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-7z"/></svg>
+      </button>
+    </form>
+  </main>
+
+  <!-- AGENDA -->
+  <main id="v-agenda" class="vista" hidden></main>
+  <!-- APPUNTI -->
+  <main id="v-appunti" class="vista" hidden></main>
+  <!-- STUDIO -->
+  <main id="v-studio" class="vista" hidden></main>
+  <!-- IMPOSTAZIONI -->
+  <main id="v-impostazioni" class="vista" hidden></main>
+
+  <nav id="schede" class="schede">
+    <button data-az="vista" data-vista="chat" class="attiva"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Chat</span></button>
+    <button data-az="vista" data-vista="agenda"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Agenda</span></button>
+    <button data-az="vista" data-vista="appunti"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/></svg><span>Appunti</span></button>
+    <button data-az="vista" data-vista="studio"><svg viewBox="0 0 24 24"><path d="M3 8l9-4 9 4-9 4z"/><path d="M7 10.5V15c0 1.5 2.5 3 5 3s5-1.5 5-3v-4.5"/></svg><span>Studio</span></button>
+    <button data-az="vista" data-vista="impostazioni"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg><span>Impostazioni</span></button>
+  </nav>
+
+  <div id="foglio" class="foglio" hidden>
+    <div class="foglio-sfondo" data-az="chiudi-foglio"></div>
+    <div class="foglio-scheda"><div class="foglio-maniglia"></div><div id="foglio-corpo" class="foglio-corpo"></div></div>
+  </div>
+  <div id="accesso" class="accesso" hidden>
+    <div class="acc-scheda">
+      <div class="acc-logo"><img src="icons/icon-192.png" width="72" height="72" alt=""></div>
+      <h1>Orbis</h1>
+      <p id="acc-sotto" class="acc-sotto"></p>
+      <div class="segmenti">
+        <button type="button" data-az="acc-modo" data-m="accedi" class="attiva">Accedi</button>
+        <button type="button" data-az="acc-modo" data-m="registra">Ho un codice</button>
+      </div>
+      <form id="acc-form" novalidate>
+        <div class="campo"><label for="acc-email">Email</label><input id="acc-email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+        <div class="campo" id="acc-c-codice" hidden><label for="acc-codice">Codice di accesso</label><input id="acc-codice" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX"></div>
+        <div class="campo"><label for="acc-pw">Password</label><input id="acc-pw" type="password" autocomplete="current-password"></div>
+        <div class="campo" id="acc-c-pw2" hidden><label for="acc-pw2">Ripeti la password</label><input id="acc-pw2" type="password" autocomplete="new-password"></div>
+        <p id="acc-errore" class="acc-errore" role="alert"></p>
+        <button id="acc-invia" class="btn pri largo" type="submit">Accedi</button>
+      </form>
+      <p class="acc-nota">Orbis è su invito: se non hai un codice, chiedilo a chi ti ha mandato il link.</p>
+    </div>
+  </div>
+  <div id="avviso" class="avviso" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+</div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
