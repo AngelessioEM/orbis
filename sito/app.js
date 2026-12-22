@@ -38,6 +38,11 @@ const S = {
   eventi: Arch.leggi('eventi', []),
   appunti: Arch.leggi('appunti', []),
   studio: Arch.leggi('studio', []),
+  attivita: Arch.leggi('attivita', []),
+  abitudini: Arch.leggi('abitudini', []),
+  esami: Arch.leggi('esami', []),
+  voti: Arch.leggi('voti', []),
+  focus: Arch.leggi('focus', []),
   avvisati: Arch.leggi('avvisati', {})
 };
 const salva = k => Arch.scrivi(k, S[k]);
@@ -108,13 +113,16 @@ function reazioneDa(t) {
 }
 
 /* ======================= viste e navigazione ======================= */
-const VISTE = ['chat', 'agenda', 'appunti', 'studio', 'impostazioni'];
-let vistaCorr = 'chat';
+const VISTE = ['oggi', 'chat', 'agenda', 'appunti', 'studio', 'impostazioni', 'altro', 'attivita', 'abitudini', 'esami'];
+const TAB_DI = { appunti: 'altro', impostazioni: 'altro', attivita: 'altro', abitudini: 'altro', esami: 'altro' };
+let vistaCorr = 'oggi';
 function mostraVista(n) {
   vistaCorr = n;
   VISTE.forEach(v => { $('#v-' + v).hidden = v !== n; });
-  $$('#schede button').forEach(b => b.classList.toggle('attiva', b.dataset.vista === n));
-  ({ chat: renderChat, agenda: renderAgenda, appunti: renderAppunti, studio: renderStudio, impostazioni: renderImpostazioni })[n]();
+  const tab = TAB_DI[n] || n;
+  $$('#schede button').forEach(b => b.classList.toggle('attiva', b.dataset.vista === tab));
+  $('#indietro').hidden = !TAB_DI[n];
+  ({ oggi: renderOggi, chat: renderChat, agenda: renderAgenda, appunti: renderAppunti, studio: renderStudio, impostazioni: renderImpostazioni, altro: renderAltro, attivita: renderAttivita, abitudini: renderAbitudini, esami: renderEsami })[n]();
 }
 
 let sheetAperto = false;
@@ -333,7 +341,7 @@ async function inviaAccesso(ev) {
       ? await server('registra', { email, codice: $('#acc-codice').value, derivata: der, dev: idTelefono() })
       : await server('accedi', { email, derivata: der, dev: idTelefono() });
     salvaAuth({ email: r.email, piano: r.piano, token: r.token, usati: r.usati, limite: r.limite, funzioni: r.funzioni });
-    nascondiAccesso(); mostraVista('chat'); Mascotte.reagisci('saluta', 3500);
+    nascondiAccesso(); mostraVista('oggi'); Mascotte.reagisci('saluta', 3500);
   } catch (e) { err.textContent = e.message; }
   btn.disabled = false; impostaModoAcc(modoAcc);
 }
@@ -352,7 +360,7 @@ function iniziaAccount() {
 
 
 /* ======================= aggiornamenti ======================= */
-const VERSIONE = 4;
+const VERSIONE = 5;
 let ultimoControllo = 0, nuovaVersione = 0;
 async function cercaAggiornamento(forza) {
   if (location.protocol === 'file:') return 0;
@@ -470,28 +478,9 @@ function cresci() {
 }
 function giuChat() { const m = $('#messaggi'); m.scrollTop = m.scrollHeight; }
 
-function riepilogoOggi() {
-  const ora = new Date(), oggi = ymd(ora), hm = pad(ora.getHours()) + ':' + pad(ora.getMinutes());
-  const ev = eventiDelGiorno(oggi);
-  const futuri = ev.filter(e => !e.ora || e.ora >= hm), passati = ev.length - futuri.length;
-  const carte = S.studio.reduce((n, d) => n + daRipassare(d).length, 0);
-  const giorni = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
-  let h = '<div class="oggi"><div class="oggi-t">Oggi · ' + giorni[ora.getDay()] + ' ' + ora.getDate() + '</div>';
-  if (ev.length) {
-    h += futuri.slice(0, 4).map(e => '<button class="oggi-r" data-az="vista" data-vista="agenda"><b>' + (e.ora ? esc(e.ora) : 'Tutto il giorno') + '</b> ' + esc(e.titolo) + '</button>').join('');
-    if (futuri.length > 4) h += '<div class="oggi-s">e altri ' + (futuri.length - 4) + ' impegni</div>';
-    if (!futuri.length) h += '<div class="oggi-s">Per oggi hai finito: ' + passati + (passati === 1 ? ' impegno già fatto.' : ' impegni già fatti.') + '</div>';
-  } else {
-    const p = elencoProssimi(ymd(aggiungiGiorni(ora, 1)), 14, 1)[0];
-    h += '<div class="oggi-s">Niente in agenda oggi.' + (p ? ' Il prossimo: <b>' + esc(p.titolo) + '</b> (' + esc(p.data.slice(8) + '/' + p.data.slice(5, 7)) + (p.ora ? ' alle ' + esc(p.ora) : '') + ').' : '') + '</div>';
-  }
-  if (carte) h += '<button class="oggi-r" data-az="vista" data-vista="studio"><b>' + carte + '</b> ' + (carte === 1 ? 'carta' : 'carte') + ' da ripassare</button>';
-  h += '<div class="oggi-az"><button data-az="nuovo-evento-chat">+ Impegno</button><button data-az="nuovo-appunto-chat">+ Appunto</button></div></div>';
-  return h;
-}
 function renderChat() {
   const m = $('#messaggi');
-  let h = riepilogoOggi();
+  let h = '';
   if (!S.chat.length) {
     const nome = S.cfg.nome ? ', ' + esc(S.cfg.nome) : '';
     h += '<div class="benvenuto"><h3>Ciao' + nome + '!</h3><p>Sono Orbis. Puoi scrivermi o parlarmi: segno impegni in agenda, salvo appunti, ti aiuto a studiare e rispondo alle tue domande.</p>';
@@ -513,7 +502,7 @@ function renderChat() {
   m.innerHTML = h;
   const sugg = $('#suggerimenti');
   const lista = [['Cosa ho oggi?', 'Cosa ho in agenda oggi e nei prossimi giorni?', 1], ['Ricordami…', 'Ricordami domani alle 18 di ', 0],
-    ['Segna un appunto', 'Salva un appunto: ', 0], ['Aiutami a studiare', 'Aiutami a studiare: ', 0], ['Crea un file', 'Crea una presentazione PowerPoint su: ', 0], ['Raccontami una curiosità', 'Raccontami una curiosità interessante', 1]];
+    ['Segna un appunto', 'Salva un appunto: ', 0], ['Aiutami a studiare', 'Aiutami a studiare: ', 0], ['Crea un file', 'Crea una presentazione PowerPoint su: ', 0], ['Aggiungi un’attività', 'Aggiungi alle attività: ', 0], ['Raccontami una curiosità', 'Raccontami una curiosità interessante', 1]];
   sugg.innerHTML = S.chat.length > 8 ? '' : lista.map(x => '<button data-az="sugg" data-t="' + esc(x[1]) + '" data-invia="' + x[2] + '">' + esc(x[0]) + '</button>').join('');
   if (S.chat.length) giuChat(); else m.scrollTop = 0;
 }
@@ -524,11 +513,12 @@ function sistemaPrompt() {
   return 'Sei Orbis, un’assistente personale gentile, concreta e un po’ spiritosa. Parli in italiano' +
     (S.cfg.nome ? ' e ti rivolgi a ' + S.cfg.nome + ' dando del tu' : '') + '. Rispondi in modo breve (di solito da 1 a 4 frasi), chiaro e senza elenchi lunghi né formattazione pesante: le tue risposte vengono anche lette ad alta voce, quindi niente tabelle.\n' +
     'Oggi è ' + fmtData(ora) + ' ' + ora.getFullYear() + ' (' + ymd(ora) + '), sono le ' + pad(ora.getHours()) + ':' + pad(ora.getMinutes()) + '.\n' +
-    'Impegni dei prossimi 7 giorni:\n' + prossimi + '\n\n' +
+    'Impegni dei prossimi 7 giorni:\n' + prossimi + '\n\n' + contestoV5() +
     'Puoi agire sull’app. Quando l’utente chiede di ricordare, programmare o segnare un impegno, aggiungi alla fine della risposta una riga per ogni azione, esattamente in questo formato:\n' +
     '@@{"azione":"agenda","titolo":"Dentista","data":"2026-12-24","ora":"18:00","avviso":30,"ripeti":"no"}@@\n' +
     '(ora vuota "" se dura tutto il giorno; avviso = minuti prima, -1 per nessuno; ripeti = no, giorno, settimana o mese.)\n' +
     'Per salvare un appunto: @@{"azione":"appunto","titolo":"Idee regalo","testo":"..."}@@\n' +
+    'Per aggiungere una cosa da fare (anche senza orario): @@{"azione":"attivita","titolo":"Comprare il latte","scad":"2026-12-23","prio":0}@@ (scad facoltativa; prio 0 normale, 1 importante, 2 urgente). Se c’è un orario preciso usa agenda; per «ricordami di…» senza orario usa attivita.\n' +
     'Se l’utente chiede di creare un documento Word, un foglio Excel o una presentazione PowerPoint, scrivi una breve risposta e poi UNA riga (tutta su una sola riga, con i ritorni a capo scritti come \\n dentro le stringhe JSON):\n' +
     '@@{"azione":"file","tipo":"word","titolo":"Titolo","contenuto":"# Titolo sezione\\nTesto...\\n- elenco\\n## Sottotitolo\\nTesto"}@@\n' +
     '@@{"azione":"file","tipo":"excel","titolo":"Spese","righe":[["Voce","Importo"],["Affitto",500],["Totale","=SUM(B2:B2)"]]}@@ (la prima riga è l’intestazione; i numeri senza virgolette; formule con =)\n' +
@@ -558,6 +548,13 @@ function eseguiAzione(a) {
     let f = null; try { f = window.OrbisFile && window.OrbisFile.crea(a); } catch (e) { f = null; }
     if (!f) return { ok: false, t: 'Non sono riuscita a creare il file: riprova.', vai: 'chat' };
     return { ok: true, t: 'Scarica: ' + f.nome, file: { tipo: a.tipo, titolo: a.titolo, contenuto: a.contenuto, testo: a.testo, righe: a.righe, tabella: a.tabella, slide: a.slide } };
+  }
+  if (a.azione === 'attivita') {
+    const titolo = String(a.titolo || '').trim().slice(0, 140); if (!titolo) return null;
+    const scad = /^\d{4}-\d{2}-\d{2}$/.test(a.scad || '') && ymd(daYmd(a.scad)) === a.scad ? a.scad : '';
+    const prio = [0, 1, 2].indexOf(a.prio) >= 0 ? a.prio : 0;
+    S.attivita.push({ id: nuovoId(), titolo, scad, prio, fatta: false, creata: Date.now(), note: '' }); salva('attivita');
+    return { ok: true, t: 'Attività: ' + titolo + (scad ? ' · ' + quando(scad) : ''), vai: 'attivita' };
   }
   if (a.azione === 'appunto') {
     const titolo = String(a.titolo || 'Appunto').trim().slice(0, 100), testo = String(a.testo || '').trim().slice(0, 8000);
@@ -787,10 +784,10 @@ let cercaAppunti = '';
 function renderAppunti() {
   const v = $('#v-appunti');
   const q = cercaAppunti.toLowerCase();
-  const lista = S.appunti.filter(a => !q || (a.titolo + ' ' + a.testo).toLowerCase().indexOf(q) >= 0).sort((a, b) => b.ts - a.ts);
+  const lista = S.appunti.filter(a => !q || (a.titolo + ' ' + a.testo).toLowerCase().indexOf(q) >= 0).sort((a, b) => (b.fisso ? 1 : 0) - (a.fisso ? 1 : 0) || b.ts - a.ts);
   let h = '<div class="testata"><h1 class="titolo-vista">Appunti</h1></div><div class="scorri">' +
     '<div class="campo"><input id="cerca-app" type="search" placeholder="Cerca negli appunti" value="' + esc(cercaAppunti) + '"></div>';
-  h += lista.length ? lista.map(a => '<button class="voce" data-az="appunto" data-id="' + esc(a.id) + '"><div class="tit">' + esc(a.titolo || 'Senza titolo') +
+  h += lista.length ? lista.map(a => '<button class="voce" data-az="appunto" data-id="' + esc(a.id) + '"><div class="tit">' + (a.fisso ? '📌 ' : '') + esc(a.titolo || 'Senza titolo') +
     '</div><div class="sub">' + esc((a.testo || '').replace(/\s+/g, ' ').slice(0, 110)) + '</div></button>').join('')
     : '<div class="vuoto">' + (q ? 'Nessun appunto trovato.' : 'Nessun appunto ancora.<br>Tocca + per scriverne uno, o dì a Orbis: «salva un appunto…».') + '</div>';
   h += '</div><button class="fab" data-az="nuovo-appunto" aria-label="Nuovo appunto"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>';
@@ -804,7 +801,7 @@ function foglioAppunto(id) {
     '<div class="campo"><input id="ap-tit" value="' + esc(a ? a.titolo : '') + '" placeholder="Titolo" maxlength="100"></div>' +
     '<div class="campo"><textarea id="ap-testo" rows="10" placeholder="Scrivi qui…">' + esc(a ? a.testo : '') + '</textarea></div>' +
     '<div class="azioni"><button class="btn pri" id="ap-salva">Salva</button><button class="btn" id="ap-riass">Riassumi con l’IA' + (haFunzione('riassunto') ? '' : ' (Plus)') + '</button>' +
-    '<button class="btn" id="ap-studio">Crea mazzo di studio</button><button class="btn" id="ap-cond">Condividi</button>' +
+    '<button class="btn" id="ap-studio">Crea mazzo di studio</button><button class="btn" id="ap-word">Esporta in Word</button><button class="btn" id="ap-cond">Condividi</button>' + (a ? '<button class="btn" id="ap-pin">' + (a.fisso ? 'Togli dai fissati' : 'Fissa in alto') + '</button>' : '') +
     (a ? '<button class="btn pericolo" id="ap-del">Elimina</button>' : '') + '<button class="btn" data-az="chiudi-foglio">Chiudi</button></div>');
   const leggi = () => ({ titolo: $('#ap-tit', c).value.trim() || 'Senza titolo', testo: $('#ap-testo', c).value });
   const registra = () => {
@@ -829,6 +826,8 @@ function foglioAppunto(id) {
     const d = leggi();
     try { if (navigator.share) await navigator.share({ title: d.titolo, text: d.testo }); else { await copia(d.titolo + '\n\n' + d.testo); toast('Copiato negli appunti del telefono.'); } } catch (e) { /* annullato */ }
   };
+  $('#ap-word', c).onclick = () => { const d = leggi(); const f = window.OrbisFile.crea({ tipo: 'word', titolo: d.titolo, contenuto: d.testo }); consegnaFile(f.nome, f.mime, f.dati, ios ? 'Scegli “Salva su File” o apri con Word.' : 'File scaricato: lo trovi in Download.'); };
+  if (a) $('#ap-pin', c).onclick = () => { a.fisso = !a.fisso; salva('appunti'); chiudiFoglio(); renderAppunti(); toast(a.fisso ? 'Appunto fissato in alto.' : 'Appunto non più fissato.'); };
   if (a) $('#ap-del', c).onclick = () => { if (!confirm('Eliminare questo appunto?')) return; S.appunti.splice(S.appunti.indexOf(a), 1); salva('appunti'); chiudiFoglio(); renderAppunti(); };
 }
 async function copia(t) {
@@ -844,7 +843,7 @@ const INTERVALLI = [1, 3, 7, 14];
 function daRipassare(d) { const oggi = ymd(new Date()); return d.carte.filter(c => !c.prossima || c.prossima <= oggi); }
 function renderStudio() {
   const v = $('#v-studio');
-  let h = '<div class="testata"><h1 class="titolo-vista">Studio</h1></div><div class="scorri">' +
+  let h = '<div class="testata"><h1 class="titolo-vista">Studio</h1></div><div class="scorri">' + htmlTimer() +
     '<button class="btn pri largo" data-az="nuovo-mazzo">Nuovo mazzo di studio</button>';
   if (!S.studio.length) h += '<div class="vuoto">Incolla i tuoi appunti o un capitolo e Orbis crea carte di ripasso e un quiz.<br>Il ripasso è a scatole: le carte che sai tornano dopo 1, 3, 7 e 14 giorni.</div>';
   S.studio.forEach(d => {
@@ -852,7 +851,7 @@ function renderStudio() {
     h += '<button class="voce" data-az="mazzo" data-id="' + esc(d.id) + '"><div class="tit">' + esc(d.nome) +
       (n ? '<span class="badge">' + n + ' da ripassare</span>' : '<span class="badge neutro">in pari</span>') + '</div><div class="sub">' + d.carte.length + ' carte · ' + d.quiz.length + ' domande</div></button>';
   });
-  h += '</div>';
+  h += htmlStatStudio() + '</div>';
   v.innerHTML = h;
 }
 function foglioNuovoMazzo(testoIniziale, nomeIniziale) {
@@ -1049,6 +1048,368 @@ function renderImpostazioni() {
 }
 
 /* ======================= azioni (click) ======================= */
+/* ======================= v5: oggi, attività, abitudini, timer, esami e voti, cerca ======================= */
+const oggiS = () => ymd(new Date());
+const diffGiorni = s => Math.round((daYmd(s) - daYmd(oggiS())) / 864e5);
+function quando(s) {
+  const d = diffGiorni(s);
+  if (d === 0) return 'oggi'; if (d === 1) return 'domani'; if (d === -1) return 'ieri';
+  if (d < 0) return -d + ' giorni fa';
+  if (d < 7) return GIORNI_LUNGHI[daYmd(s).getDay()];
+  const x = daYmd(s); return x.getDate() + ' ' + MESI[x.getMonth()].slice(0, 3);
+}
+const tra = s => { const d = diffGiorni(s); return d === 0 ? 'oggi' : d === 1 ? 'domani' : d > 1 ? 'tra ' + d + ' giorni' : d === -1 ? 'ieri' : -d + ' giorni fa'; };
+const optHtml = (lista, val) => lista.map(x => '<option value="' + x[0] + '"' + (String(x[0]) === String(val) ? ' selected' : '') + '>' + esc(x[1]) + '</option>').join('');
+const testata = t => '<div class="testata"><h1 class="titolo-vista">' + t + '</h1></div>';
+const fabHtml = (az, et) => '<button class="fab" data-az="' + az + '" aria-label="' + et + '"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>';
+
+/* ---------- attività ---------- */
+let filtroAtt = 'fare';
+const ordinaAtt = l => l.slice().sort((a, b) => (a.scad || '9999').localeCompare(b.scad || '9999') || (b.prio || 0) - (a.prio || 0) || (a.creata || 0) - (b.creata || 0));
+function attVoce(t) {
+  const scaduta = !t.fatta && t.scad && diffGiorni(t.scad) < 0;
+  return '<div class="att' + (t.fatta ? ' fatta' : '') + '"><button class="spunta' + (t.fatta ? ' on' : '') + '" data-az="att-spunta" data-id="' + esc(t.id) + '" aria-label="Segna come fatta"></button>' +
+    '<button class="att-testo" data-az="attivita-apri" data-id="' + esc(t.id) + '"><span class="att-tit">' + (t.prio === 2 ? '<b class="prio">!!</b> ' : t.prio === 1 ? '<b class="prio">!</b> ' : '') + esc(t.titolo) + '</span>' +
+    (t.scad ? '<span class="att-sub' + (scaduta ? ' scad' : '') + '">' + (scaduta ? 'Scaduta · ' : '') + esc(quando(t.scad)) + '</span>' : '') + '</button></div>';
+}
+function renderAttivita() {
+  const v = $('#v-attivita'), o = oggiS();
+  let lista;
+  if (filtroAtt === 'fatte') lista = S.attivita.filter(t => t.fatta).sort((a, b) => (b.tsFatta || 0) - (a.tsFatta || 0));
+  else if (filtroAtt === 'oggi') lista = ordinaAtt(S.attivita.filter(t => !t.fatta && t.scad && t.scad <= o));
+  else lista = ordinaAtt(S.attivita.filter(t => !t.fatta));
+  const filtri = [['fare', 'Da fare'], ['oggi', 'Oggi'], ['fatte', 'Fatte']];
+  let h = testata('Attività') + '<div class="scorri"><div class="segmenti">' + filtri.map(f => '<button data-az="att-filtro" data-f="' + f[0] + '"' + (filtroAtt === f[0] ? ' class="attiva"' : '') + '>' + f[1] + '</button>').join('') + '</div>';
+  h += lista.length ? lista.map(attVoce).join('') : '<div class="vuoto">' + (filtroAtt === 'fatte' ? 'Nessuna attività completata.' : filtroAtt === 'oggi' ? 'Niente in scadenza oggi. 🎉' : 'Nessuna attività.<br>Tocca + per aggiungerne una, o dì a Orbis: «ricordami di comprare il latte».') + '</div>';
+  if (filtroAtt === 'fatte' && lista.length) h += '<button class="btn largo" data-az="att-pulisci">Elimina le attività fatte</button>';
+  h += '</div>' + fabHtml('nuova-attivita', 'Nuova attività');
+  v.innerHTML = h;
+}
+function foglioAttivita(id) {
+  const t = id ? S.attivita.filter(x => x.id === id)[0] : null;
+  const c = apriFoglio('<h2>' + (t ? 'Modifica attività' : 'Nuova attività') + '</h2>' +
+    '<div class="campo"><label>Cosa devi fare?</label><input id="at-tit" value="' + esc(t ? t.titolo : '') + '" maxlength="140" placeholder="Per esempio: Studiare il capitolo 4"></div>' +
+    '<div class="campo"><label>Scadenza</label><input id="at-scad" type="date" value="' + esc(t ? t.scad || '' : '') + '">' +
+    '<div class="azioni"><button class="btn" id="at-oggi" type="button">Oggi</button><button class="btn" id="at-domani" type="button">Domani</button><button class="btn" id="at-nessuna" type="button">Nessuna</button></div></div>' +
+    '<div class="campo"><label>Importanza</label><select id="at-prio">' + optHtml([[0, 'Normale'], [1, 'Importante'], [2, 'Urgente']], t ? t.prio || 0 : 0) + '</select></div>' +
+    '<div class="campo"><label>Note</label><textarea id="at-note" rows="2">' + esc(t ? t.note || '' : '') + '</textarea></div>' +
+    '<div class="azioni"><button class="btn pri" id="at-salva">Salva</button>' + (t ? '<button class="btn pericolo" id="at-del">Elimina</button>' : '') + '<button class="btn" data-az="chiudi-foglio">Annulla</button></div>');
+  $('#at-oggi', c).onclick = () => { $('#at-scad', c).value = oggiS(); };
+  $('#at-domani', c).onclick = () => { $('#at-scad', c).value = ymd(aggiungiGiorni(new Date(), 1)); };
+  $('#at-nessuna', c).onclick = () => { $('#at-scad', c).value = ''; };
+  $('#at-salva', c).onclick = () => {
+    const titolo = $('#at-tit', c).value.trim(); if (!titolo) { toast('Scrivi cosa devi fare.'); return; }
+    const d = { titolo, scad: $('#at-scad', c).value || '', prio: parseInt($('#at-prio', c).value, 10) || 0, note: $('#at-note', c).value.trim() };
+    if (t) Object.assign(t, d); else S.attivita.push(Object.assign({ id: nuovoId(), fatta: false, creata: Date.now() }, d));
+    salva('attivita'); chiudiFoglio(); aggiornaVista();
+  };
+  if (t) $('#at-del', c).onclick = () => { if (!confirm('Eliminare questa attività?')) return; S.attivita.splice(S.attivita.indexOf(t), 1); salva('attivita'); chiudiFoglio(); aggiornaVista(); };
+}
+function spuntaAttivita(id) {
+  const t = S.attivita.filter(x => x.id === id)[0]; if (!t) return;
+  t.fatta = !t.fatta; t.tsFatta = t.fatta ? Date.now() : 0; salva('attivita');
+  if (t.fatta) { Mascotte.reagisci('felice', 2200); const resto = S.attivita.filter(x => !x.fatta).length; if (!resto) toast('Tutto fatto! 🎉', 3000); }
+  aggiornaVista();
+}
+
+/* ---------- abitudini ---------- */
+const TUTTI = [0, 1, 2, 3, 4, 5, 6];
+const inprog = (a, d) => (a.giorni || TUTTI).indexOf(d.getDay()) >= 0;
+const sod = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+function abitSerie(a) {
+  let d = sod(new Date()), n = 0;
+  if (inprog(a, d) && !a.log[ymd(d)]) d = aggiungiGiorni(d, -1);
+  for (let i = 0; i < 800; i++) {
+    if (!inprog(a, d)) { d = aggiungiGiorni(d, -1); continue; }
+    if (a.log[ymd(d)]) { n++; d = aggiungiGiorni(d, -1); } else break;
+  }
+  return n;
+}
+function abitPercento(a) {
+  let tot = 0, ok = 0; const o = sod(new Date());
+  for (let i = 0; i < 30; i++) { const d = aggiungiGiorni(o, -i); if (inprog(a, d)) { tot++; if (a.log[ymd(d)]) ok++; } }
+  return tot ? Math.round(ok * 100 / tot) : 0;
+}
+function abitPunti(a) {
+  const o = sod(new Date()); let h = '';
+  for (let i = 6; i >= 0; i--) {
+    const d = aggiungiGiorni(o, -i), s = ymd(d), prog = inprog(a, d);
+    h += '<button class="pt ' + (a.log[s] ? 'on' : prog ? 'off' : 'lib') + (i === 0 ? ' oggi' : '') + '" data-az="abit-giorno" data-id="' + esc(a.id) + '" data-d="' + s + '" aria-label="' + esc(GIORNI[d.getDay()] + ' ' + d.getDate()) + '"><i>' + 'DLMMGVS'.charAt(d.getDay()) + '</i></button>';
+  }
+  return h;
+}
+function renderAbitudini() {
+  const v = $('#v-abitudini'), o = oggiS();
+  let h = testata('Abitudini') + '<div class="scorri">';
+  if (!S.abitudini.length) h += '<div class="vuoto">Crea una piccola abitudine (bere acqua, leggere 10 minuti, stretching…) e segnala ogni giorno: Orbis conta i giorni di fila.</div>';
+  S.abitudini.forEach(a => {
+    const fatta = !!a.log[o], serie = abitSerie(a);
+    h += '<div class="abit"><div class="abit-t"><button class="abit-nome" data-az="abit-apri" data-id="' + esc(a.id) + '"><span class="emo">' + esc(a.emoji || '✅') + '</span> ' + esc(a.nome) + '</button>' +
+      '<button class="abit-ok' + (fatta ? ' on' : '') + '" data-az="abit-giorno" data-id="' + esc(a.id) + '" data-d="' + o + '" aria-label="Fatta oggi">' + (fatta ? '✓' : '') + '</button></div>' +
+      '<div class="abit-s">' + (serie ? '🔥 ' + serie + (serie === 1 ? ' giorno' : ' giorni') + ' di fila' : 'Inizia oggi la tua serie') + ' · ultimi 30 giorni: ' + abitPercento(a) + '%</div>' +
+      '<div class="punti">' + abitPunti(a) + '</div></div>';
+  });
+  h += '</div>' + fabHtml('nuova-abitudine', 'Nuova abitudine');
+  v.innerHTML = h;
+}
+function foglioAbitudine(id) {
+  const a = id ? S.abitudini.filter(x => x.id === id)[0] : null, g = a ? a.giorni || TUTTI : TUTTI;
+  const ord = [1, 2, 3, 4, 5, 6, 0], nomi = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
+  const c = apriFoglio('<h2>' + (a ? 'Modifica abitudine' : 'Nuova abitudine') + '</h2>' +
+    '<div class="due"><div class="campo" style="flex:0 0 80px"><label>Icona</label><input id="ab-emo" value="' + esc(a ? a.emoji || '' : '💧') + '" maxlength="4"></div>' +
+    '<div class="campo"><label>Nome</label><input id="ab-nome" value="' + esc(a ? a.nome : '') + '" maxlength="60" placeholder="Per esempio: Bere 2 litri d’acqua"></div></div>' +
+    '<div class="campo"><label>Quali giorni?</label><div class="giorni">' + ord.map(d => '<label class="gg"><input type="checkbox" value="' + d + '"' + (g.indexOf(d) >= 0 ? ' checked' : '') + '><span>' + nomi[d] + '</span></label>').join('') + '</div></div>' +
+    '<div class="azioni"><button class="btn pri" id="ab-salva">Salva</button>' + (a ? '<button class="btn pericolo" id="ab-del">Elimina</button>' : '') + '<button class="btn" data-az="chiudi-foglio">Annulla</button></div>');
+  $('#ab-salva', c).onclick = () => {
+    const nome = $('#ab-nome', c).value.trim(); if (!nome) { toast('Scrivi il nome.'); return; }
+    const giorni = $$('.giorni input:checked', c).map(x => parseInt(x.value, 10)); if (!giorni.length) { toast('Scegli almeno un giorno.'); return; }
+    const d = { nome, emoji: $('#ab-emo', c).value.trim() || '✅', giorni: giorni.length === 7 ? TUTTI : giorni };
+    if (a) Object.assign(a, d); else S.abitudini.push(Object.assign({ id: nuovoId(), log: {}, creata: Date.now() }, d));
+    salva('abitudini'); chiudiFoglio(); aggiornaVista();
+  };
+  if (a) $('#ab-del', c).onclick = () => { if (!confirm('Eliminare questa abitudine e la sua storia?')) return; S.abitudini.splice(S.abitudini.indexOf(a), 1); salva('abitudini'); chiudiFoglio(); aggiornaVista(); };
+}
+function segnaAbitudine(id, d) {
+  const a = S.abitudini.filter(x => x.id === id)[0]; if (!a || d > oggiS()) return;
+  if (a.log[d]) delete a.log[d]; else a.log[d] = 1;
+  salva('abitudini');
+  if (a.log[d] && d === oggiS()) { const s = abitSerie(a); Mascotte.reagisci('felice', 2200); if (s && (s === 3 || s === 7 || s % 30 === 0)) toast('🔥 ' + s + ' giorni di fila: brava!', 3200); }
+  aggiornaVista();
+}
+
+/* ---------- timer di studio ---------- */
+let timer = Arch.leggi('timer', null), audioCtx = null, wake = null;
+const salvaTimer = () => Arch.scrivi('timer', timer);
+function suono() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); const t = audioCtx.currentTime;
+    [0, 0.28, 0.56].forEach(o => { const os = audioCtx.createOscillator(), g = audioCtx.createGain(); os.frequency.value = 880; g.gain.setValueAtTime(0.0001, t + o); g.gain.exponentialRampToValueAtTime(0.3, t + o + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + o + 0.22); os.connect(g); g.connect(audioCtx.destination); os.start(t + o); os.stop(t + o + 0.25); });
+  } catch (e) { /* niente audio */ }
+}
+async function tieniSveglio(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    else if (!on && wake) { await wake.release(); wake = null; }
+  } catch (e) { wake = null; }
+}
+const restante = () => (!timer ? 0 : timer.fine ? Math.max(0, timer.fine - Date.now()) : (timer.rimasto || 0));
+const mmss = ms => { const s = Math.ceil(ms / 1000); return pad(Math.floor(s / 60)) + ':' + pad(s % 60); };
+function avviaTimer(tipo, min, tema) {
+  timer = { tipo, durata: min, fine: Date.now() + min * 60000, rimasto: null, tema: tema || '' }; salvaTimer();
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { /* niente */ }
+  tieniSveglio(true); renderTimer();
+}
+function finisciTimer() {
+  const t = timer; if (!t) return;
+  timer = { tipo: t.tipo, durata: t.durata, fine: null, rimasto: null, tema: t.tema, finito: true }; salvaTimer();
+  if (t.tipo === 'focus') { S.focus.push({ id: nuovoId(), ts: t.fine || Date.now(), min: t.durata, tema: t.tema || '' }); salva('focus'); }
+  suono(); try { if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]); } catch (e) { /* niente */ }
+  tieniSveglio(false); Mascotte.reagisci('felice', 4000);
+  toast(t.tipo === 'focus' ? 'Sessione completata! 🎉' : 'Pausa finita: si riparte?', 4500);
+  if (vistaCorr === 'studio') renderStudio(); else renderTimer();
+  if (vistaCorr === 'oggi') renderOggi();
+}
+function tickTimer() { if (timer && timer.fine && Date.now() >= timer.fine) finisciTimer(); else aggiornaTimer(); }
+function aggiornaTimer() {
+  const t = $('#t-tempo'); if (!t || !timer || timer.finito) return;
+  t.textContent = mmss(restante());
+  const r = $('#t-anello'); if (r) r.style.strokeDashoffset = String(339.3 * (1 - restante() / (timer.durata * 60000)));
+}
+function htmlTimerInner() {
+  if (timer && !timer.finito) {
+    const pausa = !timer.fine;
+    return '<h3>' + (timer.tipo === 'focus' ? 'Concentrazione' : 'Pausa') + (timer.tema ? ' · ' + esc(timer.tema) : '') + '</h3><div class="timer-c"><svg viewBox="0 0 120 120" class="anello"><circle cx="60" cy="60" r="54" class="a-fondo"/><circle id="t-anello" cx="60" cy="60" r="54" class="a-prog" style="stroke-dashoffset:' + (339.3 * (1 - restante() / (timer.durata * 60000))) + '"/></svg><div id="t-tempo" class="t-tempo">' + mmss(restante()) + '</div></div>' +
+      '<div class="azioni"><button class="btn" data-az="t-pausa">' + (pausa ? 'Riprendi' : 'Pausa') + '</button><button class="btn pericolo" data-az="t-annulla">Annulla</button></div>' +
+      '<p class="piccolo-testo">Tieni Orbis aperta: il suono parte quando finisce. Se esci, al ritorno la sessione viene registrata comunque.</p>';
+  }
+  if (timer && timer.finito) {
+    const dopoFocus = timer.tipo === 'focus', pm = timer.durata >= 50 ? 10 : timer.durata >= 25 ? 5 : 3;
+    return '<h3>' + (dopoFocus ? 'Sessione completata ✔' : 'Pausa finita') + '</h3><p>' + (dopoFocus ? 'Hai studiato ' + timer.durata + ' minuti' + (timer.tema ? ' su ' + esc(timer.tema) : '') + '. Brava!' : 'Pronta per un’altra sessione?') + '</p>' +
+      '<div class="azioni">' + (dopoFocus ? '<button class="btn pri" data-az="t-pausa-breve" data-m="' + pm + '">Pausa di ' + pm + ' min</button>' : '') + '<button class="btn' + (dopoFocus ? '' : ' pri') + '" data-az="t-nuova">Nuova sessione</button></div>';
+  }
+  const tema = Arch.leggi('tema', '');
+  return '<h3>Timer di studio</h3><div class="campo"><input id="t-tema" value="' + esc(tema) + '" placeholder="Su cosa studi? (facoltativo)" maxlength="60"></div>' +
+    '<div class="preset">' + [[25, '25 min'], [50, '50 min'], [15, '15 min']].map(p => '<button class="btn" data-az="t-preset" data-m="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>' +
+    '<div class="riga"><label for="t-min">Minuti</label><input id="t-min" type="number" min="1" max="180" value="25" style="max-width:90px"><button class="btn pri" data-az="t-avvia">Avvia</button></div>';
+}
+const htmlTimer = () => '<div class="card" id="timer-box">' + htmlTimerInner() + '</div>';
+function renderTimer() { const b = $('#timer-box'); if (b) b.innerHTML = htmlTimerInner(); }
+const minGiorno = d => S.focus.filter(f => ymd(new Date(f.ts)) === d).reduce((n, f) => n + f.min, 0);
+function serieStudio() {
+  let d = sod(new Date()), n = 0; if (!minGiorno(ymd(d))) d = aggiungiGiorni(d, -1);
+  while (minGiorno(ymd(d)) > 0 && n < 800) { n++; d = aggiungiGiorni(d, -1); }
+  return n;
+}
+function htmlStatStudio() {
+  const o = sod(new Date()), giorni = []; for (let i = 6; i >= 0; i--) { const d = aggiungiGiorni(o, -i); giorni.push({ d, m: minGiorno(ymd(d)) }); }
+  const max = Math.max(30, ...giorni.map(x => x.m)), sett = giorni.reduce((n, x) => n + x.m, 0), oggi = giorni[6].m, serie = serieStudio();
+  const fmt = m => m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60 ? pad(m % 60) + ' min' : '') : m + ' min';
+  return '<div class="card"><h3>Il tuo studio</h3><div class="stat3"><div><b>' + fmt(oggi) + '</b><span>oggi</span></div><div><b>' + fmt(sett) + '</b><span>7 giorni</span></div><div><b>' + serie + '</b><span>' + (serie === 1 ? 'giorno di fila' : 'giorni di fila') + '</span></div></div>' +
+    '<div class="barre">' + giorni.map(x => '<div class="barra"><i style="height:' + (Math.round(x.m * 60 / max) + 3) + 'px"' + (x.m ? '' : ' class="zero"') + '></i><span>' + 'DLMMGVS'.charAt(x.d.getDay()) + '</span></div>').join('') + '</div></div>';
+}
+
+/* ---------- esami e voti ---------- */
+let tabEsami = 'esami';
+const scalaVoti = () => (S.cfg.scala === 'scuola' ? 'scuola' : 'uni');
+const fmtVoto = v => (v === 31 ? '30L' : String(v).replace('.', ','));
+function statVoti() {
+  const l = S.voti.filter(x => typeof x.voto === 'number'); if (!l.length) return null;
+  const val = x => Math.min(30, x.voto);
+  if (scalaVoti() === 'scuola') { const s = l.reduce((n, x) => n + x.voto, 0); return { n: l.length, media: s / l.length, somma: s }; }
+  const cfu = l.reduce((n, x) => n + (x.cfu || 0), 0), somma = l.reduce((n, x) => n + val(x) * (x.cfu || 0), 0), media = l.reduce((n, x) => n + val(x), 0) / l.length;
+  return { n: l.length, media, cfu, somma, pond: cfu ? somma / cfu : media };
+}
+const f1 = x => (Math.round(x * 100) / 100).toString().replace('.', ',');
+function calcolaServe() {
+  const s = statVoti(), t = parseFloat(String($('#calc-m') && $('#calc-m').value).replace(',', '.')), o = $('#calc-ris'); if (!o) return;
+  if (!(t > 0)) { o.textContent = ''; return; }
+  if (scalaVoti() === 'scuola') {
+    const n = s ? s.n : 0, somma = s ? s.somma : 0, x = t * (n + 1) - somma;
+    o.textContent = x > 10 ? 'Anche con 10 la media arriverebbe a ' + f1((somma + 10) / (n + 1)) + ': obiettivo troppo alto.' : x <= 1 ? 'Obiettivo già raggiunto.' : 'Ti serve almeno ' + f1(Math.ceil(x * 2) / 2) + ' nella prossima verifica.';
+  } else {
+    const c = parseFloat($('#calc-c').value) || 0; if (!(c > 0)) { o.textContent = 'Scrivi i CFU dell’esame.'; return; }
+    const C = s ? s.cfu : 0, somma = s ? s.somma : 0, x = (t * (C + c) - somma) / c;
+    o.textContent = x > 30 ? 'Anche con 30 la media sarebbe ' + f1((somma + 30 * c) / (C + c)) + ': obiettivo troppo alto.' : x <= 18 ? 'Ti basta superarlo (18) per raggiungere la media.' : 'Ti serve almeno ' + Math.ceil(x) + ' (con ' + c + ' CFU).';
+  }
+}
+function renderEsami() {
+  const v = $('#v-esami'), uni = scalaVoti() === 'uni';
+  let h = testata('Esami e voti') + '<div class="scorri"><div class="segmenti"><button data-az="esami-tab" data-t="esami"' + (tabEsami === 'esami' ? ' class="attiva"' : '') + '>Esami</button><button data-az="esami-tab" data-t="voti"' + (tabEsami === 'voti' ? ' class="attiva"' : '') + '>Voti</button></div>';
+  if (tabEsami === 'esami') {
+    const o = oggiS(), futuri = S.esami.filter(e => e.data >= o).sort((a, b) => a.data.localeCompare(b.data)), passati = S.esami.filter(e => e.data < o).sort((a, b) => b.data.localeCompare(a.data));
+    if (!S.esami.length) h += '<div class="vuoto">Aggiungi i tuoi esami o verifiche: Orbis conta i giorni e può mettere in agenda le sessioni di ripasso.</div>';
+    const voce = e => { const d = diffGiorni(e.data); return '<button class="voce' + (d < 0 ? ' spento' : '') + '" data-az="esame-apri" data-id="' + esc(e.id) + '"><div class="tit">' + esc(e.nome) + '<span class="badge' + (d >= 0 && d <= 7 ? ' urgente' : ' neutro') + '">' + esc(tra(e.data)) + '</span></div><div class="sub">' + esc(fmtData(daYmd(e.data))) + (e.cfu ? ' · ' + e.cfu + ' CFU' : '') + (e.note ? ' · ' + esc(e.note.slice(0, 50)) : '') + '</div></button>'; };
+    h += futuri.map(voce).join('');
+    if (passati.length) h += '<div class="etichetta">Passati</div>' + passati.map(voce).join('');
+    h += '</div>' + fabHtml('nuovo-esame', 'Nuovo esame');
+  } else {
+    const s = statVoti();
+    h += '<div class="segmenti sm"><button data-az="scala" data-s="uni"' + (uni ? ' class="attiva"' : '') + '>Università (18–30)</button><button data-az="scala" data-s="scuola"' + (!uni ? ' class="attiva"' : '') + '>Scuola (1–10)</button></div>';
+    if (s) {
+      h += '<div class="card"><div class="stat3"><div><b>' + f1(s.media) + '</b><span>media</span></div>' + (uni ? '<div><b>' + f1(s.pond) + '</b><span>ponderata</span></div><div><b>' + f1(s.pond * 11 / 3) + '</b><span>base 110</span></div>' : '<div><b>' + s.n + '</b><span>voti</span></div>') + '</div>' + (uni ? '<p>' + s.n + ' esami · ' + s.cfu + ' CFU</p>' : '') + '</div>';
+    }
+    const lista = S.voti.slice().sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+    h += lista.length ? lista.map(x => '<button class="voce" data-az="voto-apri" data-id="' + esc(x.id) + '"><div class="tit">' + esc(x.nome) + '<span class="badge">' + esc(fmtVoto(x.voto)) + '</span></div><div class="sub">' + (x.data ? esc(fmtData(daYmd(x.data))) : '') + (uni && x.cfu ? ' · ' + x.cfu + ' CFU' : '') + '</div></button>').join('') : '<div class="vuoto">Nessun voto ancora. Tocca + per aggiungerne uno.</div>';
+    h += '<div class="card"><h3>Quanto mi serve?</h3><p>Che media vuoi raggiungere e quanto vale il prossimo esame?</p><div class="due"><div class="campo"><label>Media che vuoi</label><input id="calc-m" inputmode="decimal" value="' + (uni ? '27' : '8') + '"></div>' + (uni ? '<div class="campo"><label>CFU del prossimo</label><input id="calc-c" inputmode="numeric" value="6"></div>' : '') + '</div><p id="calc-ris" class="calc-ris"></p></div>';
+    h += '</div>' + fabHtml('nuovo-voto', 'Nuovo voto');
+  }
+  v.innerHTML = h;
+  if (tabEsami === 'voti') { const m = $('#calc-m'), c = $('#calc-c'); if (m) m.oninput = calcolaServe; if (c) c.oninput = calcolaServe; calcolaServe(); }
+}
+function foglioEsame(id) {
+  const e = id ? S.esami.filter(x => x.id === id)[0] : null;
+  const c = apriFoglio('<h2>' + (e ? 'Modifica esame' : 'Nuovo esame') + '</h2>' +
+    '<div class="campo"><label>Materia</label><input id="es-nome" value="' + esc(e ? e.nome : '') + '" maxlength="80" placeholder="Per esempio: Analisi 1"></div>' +
+    '<div class="due"><div class="campo"><label>Data</label><input id="es-data" type="date" value="' + esc(e ? e.data : '') + '"></div><div class="campo"><label>CFU</label><input id="es-cfu" inputmode="numeric" value="' + esc(e && e.cfu ? e.cfu : '') + '" placeholder="facoltativo"></div></div>' +
+    '<div class="campo"><label>Note</label><textarea id="es-note" rows="2">' + esc(e ? e.note || '' : '') + '</textarea></div>' +
+    '<div class="azioni"><button class="btn pri" id="es-salva">Salva</button>' + (e ? '<button class="btn" id="es-piano">Pianifica il ripasso</button><button class="btn" id="es-voto">Registra il voto</button><button class="btn pericolo" id="es-del">Elimina</button>' : '') + '<button class="btn" data-az="chiudi-foglio">Annulla</button></div>');
+  $('#es-salva', c).onclick = () => {
+    const nome = $('#es-nome', c).value.trim(), data = $('#es-data', c).value; if (!nome) { toast('Scrivi la materia.'); return; } if (!data) { toast('Scegli la data.'); return; }
+    const d = { nome, data, cfu: parseFloat($('#es-cfu', c).value) || 0, note: $('#es-note', c).value.trim() };
+    if (e) Object.assign(e, d); else S.esami.push(Object.assign({ id: nuovoId() }, d));
+    salva('esami'); chiudiFoglio(); aggiornaVista();
+  };
+  if (e) {
+    $('#es-piano', c).onclick = () => foglioPiano(e);
+    $('#es-voto', c).onclick = () => foglioVoto(null, { nome: e.nome, cfu: e.cfu, esameId: e.id });
+    $('#es-del', c).onclick = () => { if (!confirm('Eliminare questo esame?')) return; S.esami.splice(S.esami.indexOf(e), 1); salva('esami'); chiudiFoglio(); aggiornaVista(); };
+  }
+}
+function foglioPiano(e) {
+  const giorni = diffGiorni(e.data) - 1;
+  if (giorni < 1) { toast('L’esame è troppo vicino per pianificare il ripasso.', 4000); return; }
+  const c = apriFoglio('<h2>Pianifica il ripasso</h2><p class="piccolo-testo">Orbis mette in agenda delle sessioni di studio per «' + esc(e.nome) + '», distribuite da domani fino al giorno prima dell’esame (' + giorni + (giorni === 1 ? ' giorno disponibile' : ' giorni disponibili') + ').</p>' +
+    '<div class="due"><div class="campo"><label>Sessioni</label><select id="pi-n">' + optHtml([3, 5, 8, 12, 20].filter(n => n <= giorni || n === 3).map(n => [n, n + ' sessioni']), Math.min(5, giorni)) + '</select></div>' +
+    '<div class="campo"><label>Ora</label><input id="pi-ora" type="time" value="17:00"></div></div>' +
+    '<div class="campo"><label>Durata</label><select id="pi-dur">' + optHtml([[60, '1 ora'], [90, '1 ora e mezza'], [120, '2 ore'], [180, '3 ore']], 90) + '</select></div>' +
+    '<div class="azioni"><button class="btn pri" id="pi-ok">Metti in agenda</button><button class="btn" data-az="chiudi-foglio">Annulla</button></div>');
+  $('#pi-ok', c).onclick = () => {
+    let n = Math.min(parseInt($('#pi-n', c).value, 10), giorni); const ora = $('#pi-ora', c).value || '17:00', durata = parseInt($('#pi-dur', c).value, 10) || 90;
+    const offs = []; for (let k = 0; k < n; k++) { const o = n === 1 ? giorni : 1 + Math.round(k * (giorni - 1) / (n - 1)); if (offs.indexOf(o) < 0) offs.push(o); }
+    offs.forEach((o, i) => S.eventi.push({ id: nuovoId(), titolo: 'Studio: ' + e.nome + ' (' + (i + 1) + '/' + offs.length + ')', data: ymd(aggiungiGiorni(new Date(), o)), ora, durata, avviso: 15, ripeti: 'no', note: '' }));
+    salva('eventi'); chiudiFoglio(); toast('Messe in agenda ' + offs.length + ' sessioni di studio.', 3500);
+  };
+}
+function foglioVoto(id, pre) {
+  const x = id ? S.voti.filter(v => v.id === id)[0] : null, uni = scalaVoti() === 'uni', p = pre || {};
+  const c = apriFoglio('<h2>' + (x ? 'Modifica voto' : 'Nuovo voto') + '</h2>' +
+    '<div class="campo"><label>Materia</label><input id="vo-nome" value="' + esc(x ? x.nome : p.nome || '') + '" maxlength="80"></div>' +
+    '<div class="due"><div class="campo"><label>Voto' + (uni ? ' (31 = 30 e lode)' : '') + '</label><input id="vo-voto" inputmode="decimal" value="' + esc(x ? String(x.voto).replace('.', ',') : '') + '"></div>' + (uni ? '<div class="campo"><label>CFU</label><input id="vo-cfu" inputmode="numeric" value="' + esc(x ? x.cfu || '' : p.cfu || '') + '"></div>' : '') + '</div>' +
+    '<div class="campo"><label>Data</label><input id="vo-data" type="date" value="' + esc(x ? x.data || '' : oggiS()) + '"></div>' +
+    '<div class="azioni"><button class="btn pri" id="vo-salva">Salva</button>' + (x ? '<button class="btn pericolo" id="vo-del">Elimina</button>' : '') + '<button class="btn" data-az="chiudi-foglio">Annulla</button></div>');
+  $('#vo-salva', c).onclick = () => {
+    const nome = $('#vo-nome', c).value.trim(), voto = parseFloat($('#vo-voto', c).value.replace(',', '.'));
+    if (!nome) { toast('Scrivi la materia.'); return; }
+    if (!(voto >= (uni ? 18 : 1) && voto <= (uni ? 31 : 10))) { toast(uni ? 'Il voto va da 18 a 31 (31 = 30 e lode).' : 'Il voto va da 1 a 10.', 3500); return; }
+    const d = { nome, voto, cfu: uni ? parseFloat($('#vo-cfu', c).value) || 0 : 0, data: $('#vo-data', c).value || '' };
+    if (x) Object.assign(x, d); else S.voti.push(Object.assign({ id: nuovoId() }, d));
+    if (p.esameId) { const i = S.esami.findIndex(e => e.id === p.esameId); if (i >= 0) { S.esami.splice(i, 1); salva('esami'); } }
+    salva('voti'); chiudiFoglio(); tabEsami = 'voti'; aggiornaVista(); Mascotte.reagisci('felice', 2500);
+  };
+  if (x) $('#vo-del', c).onclick = () => { if (!confirm('Eliminare questo voto?')) return; S.voti.splice(S.voti.indexOf(x), 1); salva('voti'); chiudiFoglio(); aggiornaVista(); };
+}
+
+function contestoV5() {
+  const att = S.attivita.filter(t => !t.fatta).slice(0, 10).map(t => '- ' + t.titolo + (t.scad ? ' (entro ' + t.scad + ')' : '')).join('\n'), ex = prossimoEsame();
+  return 'Attività da fare:\n' + (att || '(nessuna)') + '\n' + (ex ? 'Prossimo esame: ' + ex.nome + ' il ' + ex.data + '.\n' : '') + '\n';
+}
+
+/* ---------- oggi ---------- */
+function prossimoEsame() { const o = oggiS(); return S.esami.filter(e => e.data >= o).sort((a, b) => a.data.localeCompare(b.data))[0] || null; }
+function renderOggi() {
+  const v = $('#v-oggi'), ora = new Date(), o = ymd(ora), hh = ora.getHours();
+  const saluto = hh < 6 ? 'Buonanotte' : hh < 13 ? 'Buongiorno' : hh < 18 ? 'Buon pomeriggio' : 'Buonasera';
+  const hm = pad(hh) + ':' + pad(ora.getMinutes());
+  let h = '<div class="testata"><div><div class="oggi-saluto">' + saluto + (S.cfg.nome ? ', ' + esc(S.cfg.nome) : '') + '</div><div class="oggi-data">' + esc(fmtData(ora)) + '</div></div></div><div class="scorri">';
+  const ex = prossimoEsame();
+  if (ex && diffGiorni(ex.data) <= 45) h += '<button class="banner-es" data-az="vista" data-vista="esami">📚 ' + esc(ex.nome) + ' · <b>' + esc(tra(ex.data)) + '</b></button>';
+  const ev = eventiDelGiorno(o);
+  h += '<div class="card"><h3>Impegni di oggi</h3>';
+  if (ev.length) h += ev.slice(0, 5).map(e => '<button class="oggi-r' + (e.ora && e.ora < hm ? ' passato' : '') + '" data-az="evento" data-id="' + esc(e.id) + '"><b>' + (e.ora ? esc(e.ora) : 'Tutto il giorno') + '</b> ' + esc(e.titolo) + '</button>').join('') + (ev.length > 5 ? '<div class="oggi-s">e altri ' + (ev.length - 5) + '</div>' : '');
+  else { const p = elencoProssimi(ymd(aggiungiGiorni(ora, 1)), 14, 1)[0]; h += '<div class="oggi-s">Niente in agenda oggi.' + (p ? ' Il prossimo: <b>' + esc(p.titolo) + '</b> (' + esc(quando(p.data)) + (p.ora ? ' alle ' + esc(p.ora) : '') + ').' : '') + '</div>'; }
+  h += '</div>';
+  const att = ordinaAtt(S.attivita.filter(t => !t.fatta && (!t.scad || t.scad <= o))).slice(0, 5), restano = S.attivita.filter(t => !t.fatta).length;
+  h += '<div class="card"><h3>Da fare</h3>' + (att.length ? att.map(attVoce).join('') : '<div class="oggi-s">' + (restano ? 'Niente di urgente oggi.' : 'Nessuna attività. Tocca + per aggiungerne.') + '</div>') +
+    '<div class="oggi-az"><button data-az="nuova-attivita">+ Attività</button>' + (restano ? '<button data-az="vista" data-vista="attivita">Tutte (' + restano + ')</button>' : '') + '</div></div>';
+  if (S.abitudini.length) {
+    const dovute = S.abitudini.filter(a => inprog(a, ora));
+    h += '<div class="card"><h3>Abitudini</h3><div class="chips-ab">' + (dovute.length ? dovute.map(a => '<button class="ch-ab' + (a.log[o] ? ' on' : '') + '" data-az="abit-giorno" data-id="' + esc(a.id) + '" data-d="' + o + '">' + esc(a.emoji || '✅') + ' ' + esc(a.nome) + (abitSerie(a) > 1 ? ' <i>🔥' + abitSerie(a) + '</i>' : '') + '</button>').join('') : '<span class="oggi-s">Oggi nessuna abitudine in programma.</span>') + '</div></div>';
+  }
+  const carte = S.studio.reduce((n, d) => n + daRipassare(d).length, 0), minOggi = minGiorno(o);
+  h += '<div class="card"><h3>Studio</h3><div class="oggi-s">' + (carte ? '<b>' + carte + '</b> ' + (carte === 1 ? 'carta' : 'carte') + ' da ripassare' : 'Ripasso in pari') + ' · studiato oggi: <b>' + minOggi + ' min</b></div>' +
+    (timer && !timer.finito ? '<div class="oggi-s">⏱ Timer in corso: <b id="t-tempo-oggi">' + mmss(restante()) + '</b></div>' : '') +
+    '<div class="oggi-az"><button data-az="vista" data-vista="studio">' + (carte ? 'Ripassa ora' : 'Apri Studio') + '</button><button data-az="vista" data-vista="studio">Avvia il timer</button></div></div>';
+  h += '<div class="oggi-az fine"><button data-az="nuovo-evento-chat">+ Impegno</button><button data-az="nuovo-appunto-chat">+ Appunto</button><button data-az="vista" data-vista="chat">💬 Chiedi a Orbis</button></div></div>';
+  v.innerHTML = h;
+}
+
+/* ---------- altro e ricerca ---------- */
+function renderAltro() {
+  const v = $('#v-altro'), ex = prossimoEsame(), fare = S.attivita.filter(t => !t.fatta).length;
+  const voci = [['appunti', '📝', 'Appunti', S.appunti.length + (S.appunti.length === 1 ? ' appunto' : ' appunti')], ['attivita', '✅', 'Attività', fare + ' da fare'],
+    ['abitudini', '🔥', 'Abitudini', S.abitudini.length ? S.abitudini.length + ' attive' : 'serie giornaliere'], ['esami', '🎓', 'Esami e voti', ex ? ex.nome + ' ' + tra(ex.data) : 'media e calcolatrice'], ['impostazioni', '⚙️', 'Impostazioni', 'account, voce, backup']];
+  v.innerHTML = testata('Altro') + '<div class="scorri"><div class="campo"><input id="cerca-glob" type="search" placeholder="Cerca in tutto Orbis" autocomplete="off"></div><div id="risultati-glob"></div>' +
+    '<div class="griglia" id="menu-altro">' + voci.map(x => '<button class="tessera" data-az="vista" data-vista="' + x[0] + '"><span class="emo">' + x[1] + '</span><b>' + x[2] + '</b><i>' + esc(x[3]) + '</i></button>').join('') + '</div></div>';
+  $('#cerca-glob').oninput = cercaGlobale;
+}
+function cercaGlobale() {
+  const q = $('#cerca-glob').value.trim().toLowerCase(), r = $('#risultati-glob'), m = $('#menu-altro');
+  if (q.length < 2) { r.innerHTML = ''; m.hidden = false; return; }
+  m.hidden = true;
+  const ha = (...t) => t.join(' ').toLowerCase().indexOf(q) >= 0, ris = [];
+  S.appunti.filter(a => ha(a.titolo, a.testo)).slice(0, 5).forEach(a => ris.push(['appunto', a.id, '📝', a.titolo || 'Senza titolo', (a.testo || '').replace(/\s+/g, ' ').slice(0, 70)]));
+  S.attivita.filter(t => ha(t.titolo, t.note)).slice(0, 5).forEach(t => ris.push(['attivita', t.id, '✅', t.titolo, t.fatta ? 'fatta' : t.scad ? quando(t.scad) : '']));
+  S.eventi.filter(e => ha(e.titolo, e.note)).slice(0, 5).forEach(e => ris.push(['evento', e.id, '📅', e.titolo, e.data + (e.ora ? ' ' + e.ora : '')]));
+  S.studio.filter(d => ha(d.nome, d.carte.map(c => c.d + ' ' + c.r).join(' '))).slice(0, 5).forEach(d => ris.push(['mazzo', d.id, '🗂', d.nome, d.carte.length + ' carte']));
+  S.esami.filter(e => ha(e.nome, e.note)).slice(0, 3).forEach(e => ris.push(['esame', e.id, '🎓', e.nome, tra(e.data)]));
+  r.innerHTML = ris.length ? ris.map(x => '<button class="voce" data-az="cerca-apri" data-t="' + x[0] + '" data-id="' + esc(x[1]) + '"><div class="tit">' + x[2] + ' ' + esc(x[3]) + '</div><div class="sub">' + esc(x[4]) + '</div></button>').join('') : '<div class="vuoto">Nessun risultato.</div>';
+}
+function aggiornaVista() {
+  if (vistaCorr === 'oggi') renderOggi(); else if (vistaCorr === 'attivita') renderAttivita(); else if (vistaCorr === 'abitudini') renderAbitudini();
+  else if (vistaCorr === 'esami') renderEsami(); else if (vistaCorr === 'altro') renderAltro(); else if (vistaCorr === 'studio') renderStudio();
+}
+
+
 const AZ = {
   vista: el => mostraVista(el.dataset.vista),
   'chiudi-foglio': () => chiudiFoglio(),
@@ -1094,7 +1455,7 @@ const AZ = {
   'applica-codice': () => { if (applicaCodice($('#in-codice').value)) renderImpostazioni(); },
   'esporta-backup': () => {
     const cfg = Object.assign({}, S.cfg); delete cfg.key;
-    consegnaFile('Backup Orbis.json', 'application/json', JSON.stringify({ app: 'orbis-mobile', versione: 1, cfg, eventi: S.eventi, appunti: S.appunti, studio: S.studio }, null, 1));
+    consegnaFile('Backup Orbis.json', 'application/json', JSON.stringify({ app: 'orbis-mobile', versione: 2, cfg, eventi: S.eventi, appunti: S.appunti, studio: S.studio, attivita: S.attivita, abitudini: S.abitudini, esami: S.esami, voti: S.voti, focus: S.focus }, null, 1));
   },
   'importa-backup': () => $('#file-backup').click(),
   'scarica-file': el => {
@@ -1102,6 +1463,35 @@ const AZ = {
     const f = a && a.file && window.OrbisFile.crea(a.file);
     if (!f) { toast('Non riesco a ricreare il file.'); return; }
     consegnaFile(f.nome, f.mime, f.dati, ios ? 'Scegli “Salva su File” o apri con l’app.' : 'File scaricato: lo trovi in Download.');
+  },
+  'att-spunta': el => spuntaAttivita(el.dataset.id),
+  'attivita-apri': el => foglioAttivita(el.dataset.id),
+  'nuova-attivita': () => foglioAttivita(null),
+  'att-filtro': el => { filtroAtt = el.dataset.f; renderAttivita(); },
+  'att-pulisci': () => { if (!confirm('Eliminare tutte le attività fatte?')) return; S.attivita = S.attivita.filter(t => !t.fatta); salva('attivita'); renderAttivita(); },
+  'abit-giorno': el => segnaAbitudine(el.dataset.id, el.dataset.d),
+  'abit-apri': el => foglioAbitudine(el.dataset.id),
+  'nuova-abitudine': () => foglioAbitudine(null),
+  't-preset': el => { const tema = (($('#t-tema') || {}).value || '').trim(); Arch.scrivi('tema', tema); avviaTimer('focus', parseInt(el.dataset.m, 10), tema); },
+  't-avvia': () => { const m = parseInt($('#t-min').value, 10); if (!(m >= 1 && m <= 180)) { toast('Scegli da 1 a 180 minuti.'); return; } const tema = (($('#t-tema') || {}).value || '').trim(); Arch.scrivi('tema', tema); avviaTimer('focus', m, tema); },
+  't-pausa': () => {
+    if (!timer) return;
+    if (timer.fine) { timer.rimasto = restante(); timer.fine = null; tieniSveglio(false); } else { timer.fine = Date.now() + timer.rimasto; timer.rimasto = null; tieniSveglio(true); }
+    salvaTimer(); renderTimer();
+  },
+  't-annulla': () => { if (!confirm('Annullare la sessione? Non verrà registrata.')) return; timer = null; salvaTimer(); tieniSveglio(false); renderTimer(); },
+  't-pausa-breve': el => avviaTimer('pausa', parseInt(el.dataset.m, 10), ''),
+  't-nuova': () => { timer = null; salvaTimer(); renderStudio(); },
+  'esami-tab': el => { tabEsami = el.dataset.t; renderEsami(); },
+  scala: el => { S.cfg.scala = el.dataset.s; salva('cfg'); renderEsami(); },
+  'nuovo-esame': () => foglioEsame(null),
+  'esame-apri': el => foglioEsame(el.dataset.id),
+  'nuovo-voto': () => foglioVoto(null),
+  'voto-apri': el => foglioVoto(el.dataset.id),
+  'cerca-apri': el => {
+    const t = el.dataset.t, id = el.dataset.id;
+    if (t === 'appunto') { mostraVista('appunti'); foglioAppunto(id); } else if (t === 'attivita') { mostraVista('attivita'); foglioAttivita(id); }
+    else if (t === 'evento') { mostraVista('agenda'); foglioEvento(id); } else if (t === 'mazzo') { mostraVista('studio'); foglioMazzo(id); } else if (t === 'esame') { mostraVista('esami'); foglioEsame(id); }
   },
   'nuovo-evento-chat': () => { mostraVista('agenda'); foglioEvento(null); },
   'nuovo-appunto-chat': () => { mostraVista('appunti'); foglioAppunto(null); },
@@ -1116,7 +1506,7 @@ const AZ = {
   esci: async () => {
     if (!confirm('Uscire da questo telefono? Per rientrare serviranno email e password.')) return;
     if (AUTH && AUTH.token) { try { await server('esci', { token: AUTH.token }); } catch (e) { /* offline: il posto si libera da solo al prossimo accesso riuscito */ } }
-    if (confirm('Vuoi anche cancellare da questo telefono agenda, appunti, studio e chat? (Se è il telefono di qualcun altro, conviene di sì.)')) { Arch.cancella(); S.eventi = []; S.appunti = []; S.studio = []; S.chat = []; S.cfg = Object.assign({}, S.cfg, { nome: '' }); }
+    if (confirm('Vuoi anche cancellare da questo telefono agenda, appunti, studio e chat? (Se è il telefono di qualcun altro, conviene di sì.)')) { Arch.cancella(); S.eventi = []; S.appunti = []; S.studio = []; S.attivita = []; S.abitudini = []; S.esami = []; S.voti = []; S.focus = []; timer = null; S.chat = []; S.cfg = Object.assign({}, S.cfg, { nome: '' }); }
     AUTH = null; Arch.scrivi('auth', null); mostraAccesso('Sei uscito. Accedi di nuovo quando vuoi.');
   },
   'cancella-tutto': () => {
@@ -1139,9 +1529,9 @@ document.addEventListener('change', ev => {
         const j = JSON.parse(r.result);
         if (j.app !== 'orbis-mobile') throw new Error('x');
         if (!confirm('Importare il backup? I dati attuali di agenda, appunti e studio saranno sostituiti.')) return;
-        if (Array.isArray(j.eventi)) S.eventi = j.eventi; if (Array.isArray(j.appunti)) S.appunti = j.appunti; if (Array.isArray(j.studio)) S.studio = j.studio;
+        ['eventi', 'appunti', 'studio', 'attivita', 'abitudini', 'esami', 'voti', 'focus'].forEach(k => { if (Array.isArray(j[k])) S[k] = j[k]; });
         if (j.cfg) { const k = S.cfg.key; S.cfg = Object.assign(S.cfg, j.cfg, { key: k }); salva('cfg'); }
-        ['eventi', 'appunti', 'studio'].forEach(salva); applicaTinta(); toast('Backup importato.'); renderImpostazioni();
+        ['eventi', 'appunti', 'studio', 'attivita', 'abitudini', 'esami', 'voti', 'focus'].forEach(salva); applicaTinta(); toast('Backup importato.'); renderImpostazioni();
       } catch (e) { toast('Questo file non è un backup di Orbis.', 4000); }
     };
     r.readAsText(el.files[0]); el.value = ''; return;
@@ -1196,7 +1586,7 @@ function avvia() {
   if (haVoce) { try { speechSynthesis.onvoiceschanged = () => { if (vistaCorr === 'impostazioni' && !sheetAperto) renderImpostazioni(); }; } catch (e) { /* niente */ } }
 
   window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); installEvt = ev; if (vistaCorr === 'impostazioni') renderImpostazioni(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) fermaVoce(); else { controllaAvvisi(); cercaAggiornamento(false); if (modoAccount && !bloccata) verificaSessione(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) fermaVoce(); else { controllaAvvisi(); tickTimer(); if (timer && timer.fine) tieniSveglio(true); cercaAggiornamento(false); if (modoAccount && !bloccata) verificaSessione(); } });
 
   // codice di configurazione nel link (#setup=…)
   if (location.hash.indexOf('#setup=') === 0) {
@@ -1206,11 +1596,12 @@ function avvia() {
   }
 
   $('#acc-form').addEventListener('submit', inviaAccesso);
-  mostraVista('chat');
+  mostraVista('oggi');
   if (modoAccount) iniziaAccount();
   setTimeout(() => cercaAggiornamento(false), 2500);
   setTimeout(() => Mascotte.reagisci('saluta', 3800), 700);
   setInterval(controllaAvvisi, 20000); controllaAvvisi();
+  setInterval(tickTimer, 1000); if (timer && timer.fine) tieniSveglio(true);
   (function curiosa() {
     setTimeout(() => {
       if (!document.hidden && vistaCorr === 'chat' && !sheetAperto && !occupato && Mascotte.stato() === 'idle') Mascotte.reagisci(['felice', 'saluta', 'sorpreso'][Math.floor(Math.random() * 3)], 3200);
@@ -1225,5 +1616,5 @@ function avvia() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
 
 // per le prove automatiche
-window.__orbis = { S, creaIcs, estraiAzioni, eseguiAzione, migliore, leggiCodice, creaCodice, md, ricorre };
+window.__orbis = { vai: mostraVista, S, creaIcs, estraiAzioni, eseguiAzione, migliore, leggiCodice, creaCodice, md, ricorre };
 })();
