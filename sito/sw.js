@@ -1,7 +1,7 @@
 /* Service worker di Orbis: tiene l'app disponibile anche senza internet.
    Strategia: prima la rete (così gli aggiornamenti arrivano subito), se manca internet usa la copia salvata. */
-const CACHE = 'orbis-v7';
-const FILE = ['./', 'index.html', 'style.css', 'app.js', 'creafile.js', 'config.js', 'manifest.webmanifest',
+const CACHE = 'orbis-v8';
+const FILE = ['./', 'index.html', 'style.css', 'app.js', 'creafile.js', 'qr.js', 'strumenti.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -20,7 +20,38 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match(r).then(m => m || caches.match('index.html')))
   );
 });
+/* ---- notifiche ad app chiusa: il server manda solo la sveglia, il testo si legge dal telefono ---- */
+function idb(modo, f) {
+  return new Promise((ok, ko) => {
+    const r = indexedDB.open('orbis-avvisi', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('k');
+    r.onerror = () => ko(r.error);
+    r.onsuccess = () => { const db = r.result, t = db.transaction('k', modo), q = f(t.objectStore('k')); t.oncomplete = () => { db.close(); ok(q && q.result); }; t.onerror = t.onabort = () => { db.close(); ko(t.error); }; };
+  });
+}
+async function mostraPronti() {
+  const ora = Date.now();
+  let piano = [], visti = {};
+  try { piano = (await idb('readonly', o => o.get('piano'))) || []; visti = (await idb('readonly', o => o.get('mostrati'))) || {}; } catch (e) { /* memoria non disponibile */ }
+  const passati = piano.filter(x => x.q <= ora + 45000 && x.q > ora - 3 * 36e5), nuovi = passati.filter(x => !visti[x.k]);
+  const op = x => ({ body: x.c, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: x.k, data: { vai: x.v }, vibrate: [200, 100, 200] });
+  if (nuovi.length) {
+    await Promise.all(nuovi.slice(-6).map(x => self.registration.showNotification(x.t, op(x))));
+    nuovi.forEach(x => { visti[x.k] = ora; });
+    try { await idb('readwrite', o => o.put(visti, 'mostrati')); } catch (e) { /* niente */ }
+    return;
+  }
+  // il browser pretende sempre una notifica: si ripete in silenzio l'ultima, che prende il posto di quella gia' visibile
+  const x = passati[passati.length - 1] || { k: 'orbis', t: 'Orbis', c: 'Apri per vedere i tuoi promemoria.', v: 'oggi' };
+  const o = op(x); delete o.vibrate; o.silent = true;
+  await self.registration.showNotification(x.t, o);
+}
+self.addEventListener('push', e => e.waitUntil(mostraPronti()));
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(l => (l.length ? l[0].focus() : self.clients.openWindow('./'))));
+  const vai = (e.notification.data && e.notification.data.vai) || 'oggi';
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(l => {
+    if (l.length) { l[0].postMessage({ vai }); return l[0].focus(); }
+    return self.clients.openWindow('./#vai=' + vai);
+  }));
 });

@@ -45,9 +45,15 @@ const S = {
   focus: Arch.leggi('focus', []),
   chiavi: Arch.leggi('chiavi', []),
   batt: Arch.leggi('batt', {}),
-  avvisati: Arch.leggi('avvisati', {})
+  avvisati: Arch.leggi('avvisati', {}),
+  giorni: Arch.leggi('giorni', []),
+  lista: Arch.leggi('lista', []),
+  spese: Arch.leggi('spese', []),
+  orario: Arch.leggi('orario', []),
+  preferiti: Arch.leggi('preferiti', [])
 };
-const salva = k => Arch.scrivi(k, S[k]);
+const DATI = ['eventi', 'appunti', 'studio', 'attivita', 'abitudini', 'esami', 'voti', 'focus', 'giorni', 'lista', 'spese', 'orario', 'preferiti'];
+const salva = k => { Arch.scrivi(k, S[k]); if (k === 'eventi' || k === 'attivita' || k === 'abitudini' || k === 'esami' || k === 'cfg') programmaAvvisi(); };
 
 let toastT = null;
 function toast(msg, ms) {
@@ -115,17 +121,34 @@ function reazioneDa(t) {
 }
 
 /* ======================= viste e navigazione ======================= */
-const VISTE = ['oggi', 'chat', 'agenda', 'appunti', 'studio', 'impostazioni', 'altro', 'attivita', 'abitudini', 'esami'];
-const TAB_DI = { appunti: 'altro', impostazioni: 'altro', attivita: 'altro', abitudini: 'altro', esami: 'altro' };
-let vistaCorr = 'oggi';
-function mostraVista(n) {
-  vistaCorr = n;
+const VISTE = ['oggi', 'chat', 'agenda', 'appunti', 'studio', 'impostazioni', 'altro', 'attivita', 'abitudini', 'esami', 'strumento'];
+const TAB_DI = { appunti: 'altro', studio: 'altro', attivita: 'altro', abitudini: 'altro', esami: 'altro', strumento: 'altro' };
+let vistaCorr = 'oggi', strumCorr = '', spegniStrum = null;
+function mostraVista(n, id) {
+  if (n[0] === '#') { id = n.slice(1); n = 'strumento'; }
+  if (spegniStrum) { const f = spegniStrum; spegniStrum = null; try { f(); } catch (e) { /* già spento */ } }
+  if (n === 'strumento' && !STR.T[id]) n = 'altro';
+  vistaCorr = n; strumCorr = n === 'strumento' ? id : '';
   VISTE.forEach(v => { $('#v-' + v).hidden = v !== n; });
   const tab = TAB_DI[n] || n;
   $$('#schede button').forEach(b => b.classList.toggle('attiva', b.dataset.vista === tab));
   $('#indietro').hidden = !TAB_DI[n];
-  ({ oggi: renderOggi, chat: renderChat, agenda: renderAgenda, appunti: renderAppunti, studio: renderStudio, impostazioni: renderImpostazioni, altro: renderAltro, attivita: renderAttivita, abitudini: renderAbitudini, esami: renderEsami })[n]();
+  document.body.classList.remove('tastiera');
+  ({ oggi: renderOggi, chat: renderChat, agenda: renderAgenda, appunti: renderAppunti, studio: renderStudio, impostazioni: renderImpostazioni, altro: renderAltro, attivita: renderAttivita, abitudini: renderAbitudini, esami: renderEsami, strumento: renderStrumento })[n]();
+  passoIndietro();
 }
+/* tasto Indietro di Android: chiude il foglio, torna al Menu, poi a Oggi; solo da Oggi esce */
+let guardia = false;
+function passoIndietro() {
+  if ((vistaCorr !== 'oggi' || sheetAperto) && !guardia) { guardia = true; try { history.pushState({ orbis: 1 }, ''); } catch (e) { guardia = false; } }
+}
+window.addEventListener('popstate', () => {
+  if (!guardia) return; guardia = false;
+  if (bloccata) return;
+  if (sheetAperto) { chiudiFoglio(); passoIndietro(); }
+  else if (TAB_DI[vistaCorr]) mostraVista(TAB_DI[vistaCorr]);
+  else if (vistaCorr !== 'oggi') mostraVista('oggi');
+});
 
 let sheetAperto = false;
 function apriFoglio(html, classe) {
@@ -134,7 +157,7 @@ function apriFoglio(html, classe) {
   $('#foglio-corpo').innerHTML = html;
   f.hidden = false; sheetAperto = true;
   requestAnimationFrame(() => requestAnimationFrame(() => f.classList.add('su')));
-  $('#foglio-corpo').scrollTop = 0;
+  $('#foglio-corpo').scrollTop = 0; passoIndietro();
   return $('#foglio-corpo');
 }
 function chiudiFoglio() {
@@ -169,6 +192,7 @@ const PROV = {
   groq: { nome: 'Groq', base: 'https://api.groq.com/openai/v1', lim: 1000, url: 'https://console.groq.com/keys', ph: 'gsk_…', nota: 'gratuito, senza carta; non usa le conversazioni per addestrare' },
   gemini: { nome: 'Google Gemini', lim: 1000, url: 'https://aistudio.google.com/apikey', ph: 'AIza…', nota: 'gratuito; nel piano gratuito Google può usare i contenuti' },
   openrouter: { nome: 'OpenRouter', base: 'https://openrouter.ai/api/v1', lim: 50, url: 'https://openrouter.ai/keys', ph: 'sk-or-…', nota: 'molti modelli «:free» (circa 50 richieste al giorno)' },
+  orbis: { nome: 'Orbis', lim: 40, url: '', ph: '', nota: '' },
   cerebras: { nome: 'Cerebras', base: 'https://api.cerebras.ai/v1', lim: 1000, url: 'https://cloud.cerebras.ai', ph: 'csk-…', nota: 'molto veloce, piano gratuito' }
 };
 async function elencoModelli(provider, key) {
@@ -260,13 +284,18 @@ function bt(id) {
 }
 function slots() {
   const r = [];
-  if (S.cfg.key) r.push({ id: 'main', provider: S.cfg.provider, key: S.cfg.key, model: S.cfg.model, nome: '', on: true, main: true, lim: 0 });
+  if (modoAccount) { if (AUTH && AUTH.token) r.push({ id: 'conto', provider: 'orbis', key: 'x', model: '', nome: 'Il tuo account Orbis', on: true, main: true, lim: 0 }); }
+  else if (S.cfg.key) r.push({ id: 'main', provider: S.cfg.provider, key: S.cfg.key, model: S.cfg.model, nome: '', on: true, main: true, lim: 0 });
   S.chiavi.forEach(c => r.push(Object.assign({ main: false }, c)));
   return r;
 }
 const nomeSlot = sl => sl.nome || (PROV[sl.provider] || PROV.groq).nome;
 function usabile(sl) { const b = bt(sl.id); return sl.on !== false && !b.esaurita && b.errore !== 'chiave' && (b.pausa || 0) <= Date.now(); }
 function batteria(sl) {
+  if (sl.provider === 'orbis') {
+    const lim = AUTH.limite || 40, us = AUTH.giorno && AUTH.giorno !== oggiK() ? 0 : (AUTH.usati || 0), p = Math.round(100 * Math.max(0, lim - us) / lim);
+    return { pct: p, stato: us >= lim ? 'esaurita' : (bt('conto').pausa || 0) > Date.now() ? 'pausa' : '', testo: us >= lim ? 'Messaggi di oggi finiti: si ricaricano domani.' : (lim - us) + ' messaggi rimasti oggi su ' + lim };
+  }
   const b = bt(sl.id), lim = sl.lim || (PROV[sl.provider] || PROV.groq).lim;
   if (b.errore === 'chiave') return { pct: 0, stato: 'chiave', testo: 'Chiave non valida o senza permesso.' };
   if (b.esaurita) return { pct: 0, stato: 'esaurita', testo: 'Limite di oggi raggiunto: si ricarica domani.' };
@@ -282,6 +311,7 @@ function contaUso(sl, info) {
 }
 function segnaErrore(sl, e) {
   const b = bt(sl.id);
+  if (sl.provider === 'orbis') { if (e.codice === 'limite') b.esaurita = true; else b.pausa = Date.now() + 60000; salva('batt'); return; }
   if (e.codice === 401 || e.codice === 403) b.errore = 'chiave';
   else if (e.codice === 429) {
     if (/per day|daily|giornalier|quota|RPD|tokens per day/i.test(e.raw || '') && !/per minute|RPM/i.test(e.raw || '')) b.esaurita = true;
@@ -290,6 +320,7 @@ function segnaErrore(sl, e) {
   salva('batt');
 }
 async function provaSlot(sl, pulito, system, opz) {
+  if (sl.provider === 'orbis') { const t = await chiediServer(pulito, system, opz); contaUso(sl, null); return t; }
   const info = {};
   if (!sl.model) await scegliModelloSlot(sl);
   const prova = () => chiama(sl.provider, sl.key, sl.model, pulito, system, opz.max || 1200, opz.temp == null ? 0.6 : opz.temp, info);
@@ -320,8 +351,8 @@ async function chiediIA(msgs, system, opz) {
     if (pulito.length && pulito[pulito.length - 1].role === m.role) pulito[pulito.length - 1].content += '\n' + m.content;
     else pulito.push({ role: m.role, content: m.content });
   });
-  if (modoAccount) return await chiediServer(pulito, system, opz);
   const tutte = slots();
+  if (!tutte.length && modoAccount) throw new ErroreIA('Accedi per usare l’IA.', 'sessione');
   if (!tutte.length) throw new ErroreIA('Manca la chiave dell’IA: inseriscila in Impostazioni.', 401);
   const lista = tutte.filter(usabile);
   if (!lista.length) throw new ErroreIA('Tutte le chiavi sono in pausa o hanno finito il limite di oggi: guarda la batteria in Impostazioni.', 429);
@@ -331,7 +362,7 @@ async function chiediIA(msgs, system, opz) {
     catch (e) {
       if (!(e instanceof ErroreIA)) throw e;
       ultimo = e;
-      if (e.codice === 429 || e.codice === 401 || e.codice === 403 || e.codice === 0 || e.codice >= 500) { segnaErrore(lista[i], e); continue; }
+      if (e.codice === 429 || e.codice === 401 || e.codice === 403 || e.codice === 0 || e.codice >= 500 || (lista.length > 1 && ['limite', 'ia', 'config', 'server'].indexOf(e.codice) >= 0)) { segnaErrore(lista[i], e); continue; }
       throw e;
     }
   }
@@ -388,7 +419,7 @@ async function server(az, dati) {
 async function chiediServer(msgs, system, opz) {
   if (!AUTH || !AUTH.token) throw new ErroreIA('Accedi per usare l’IA.', 'sessione');
   const r = await server('ia', { token: AUTH.token, scopo: opz.scopo || 'chat', messaggi: msgs, system, max: opz.max || 1200, temp: opz.temp == null ? 0.6 : opz.temp });
-  if (AUTH) salvaAuth(Object.assign({}, AUTH, { usati: r.usati, limite: r.limite }));
+  if (AUTH) salvaAuth(Object.assign({}, AUTH, { usati: r.usati, limite: r.limite, giorno: ymd(new Date()) }));
   return r.testo;
 }
 function scadenzaToken(t) {
@@ -444,7 +475,8 @@ async function verificaSessione() {
   if (!AUTH || !AUTH.token) return;
   try {
     const r = await server('sessione', { token: AUTH.token });
-    if (AUTH) salvaAuth(Object.assign({}, AUTH, { piano: r.piano, usati: r.usati, limite: r.limite, funzioni: r.funzioni }));
+    if (AUTH) salvaAuth(Object.assign({}, AUTH, { piano: r.piano, usati: r.usati, limite: r.limite, funzioni: r.funzioni, giorno: ymd(new Date()) }));
+    if (r.usati < r.limite) { bt('conto').esaurita = false; salva('batt'); }
     if (vistaCorr === 'impostazioni' && !sheetAperto) renderImpostazioni();
   } catch (e) { /* offline: si continua finché il token locale è valido */ }
 }
@@ -455,7 +487,7 @@ function iniziaAccount() {
 
 
 /* ======================= aggiornamenti ======================= */
-const VERSIONE = 6, VERSIONE_NOME = '5.1';
+const VERSIONE = 7, VERSIONE_NOME = '6';
 let ultimoControllo = 0, nuovaVersione = 0;
 async function cercaAggiornamento(forza) {
   if (location.protocol === 'file:') return 0;
@@ -478,7 +510,7 @@ function mostraAggiornamento(note) {
 async function applicaAggiornamento() {
   // i dati (localStorage) non vengono toccati: si svuota solo la copia dei file dell'app
   try { if (window.caches) { const k = await caches.keys(); await Promise.all(k.map(x => caches.delete(x))); } } catch (e) { /* niente */ }
-  try { if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } } catch (e) { /* niente */ }
+  try { if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.update().catch(() => 0))); } } catch (e) { /* niente */ }
   location.reload();
 }
 
@@ -614,6 +646,7 @@ function sistemaPrompt() {
     '(ora vuota "" se dura tutto il giorno; avviso = minuti prima, -1 per nessuno; ripeti = no, giorno, settimana o mese.)\n' +
     'Per salvare un appunto: @@{"azione":"appunto","titolo":"Idee regalo","testo":"..."}@@\n' +
     'Per aggiungere una cosa da fare (anche senza orario): @@{"azione":"attivita","titolo":"Comprare il latte","scad":"2026-12-23","prio":0}@@ (scad facoltativa; prio 0 normale, 1 importante, 2 urgente). Se c’è un orario preciso usa agenda; per «ricordami di…» senza orario usa attivita.\n' +
+    'Per la lista della spesa: @@{"azione":"lista","voci":["latte","uova"]}@@. Per registrare soldi già spesi: @@{"azione":"spesa","importo":12.5,"categoria":"Cibo","nota":"pizza"}@@ (categorie: ' + STR.CAT.join(', ') + ').\n' +
     'Se l’utente chiede di creare un documento Word, un foglio Excel o una presentazione PowerPoint, scrivi una breve risposta e poi UNA riga (tutta su una sola riga, con i ritorni a capo scritti come \\n dentro le stringhe JSON):\n' +
     '@@{"azione":"file","tipo":"word","titolo":"Titolo","contenuto":"# Titolo sezione\\nTesto...\\n- elenco\\n## Sottotitolo\\nTesto"}@@\n' +
     '@@{"azione":"file","tipo":"excel","titolo":"Spese","righe":[["Voce","Importo"],["Affitto",500],["Totale","=SUM(B2:B2)"]]}@@ (la prima riga è l’intestazione; i numeri senza virgolette; formule con =)\n' +
@@ -643,6 +676,14 @@ function eseguiAzione(a) {
     let f = null; try { f = window.OrbisFile && window.OrbisFile.crea(a); } catch (e) { f = null; }
     if (!f) return { ok: false, t: 'Non sono riuscita a creare il file: riprova.', vai: 'chat' };
     return { ok: true, t: 'Scarica: ' + f.nome, file: { tipo: a.tipo, titolo: a.titolo, contenuto: a.contenuto, testo: a.testo, righe: a.righe, tabella: a.tabella, slide: a.slide } };
+  }
+  if (a.azione === 'lista') {
+    const n = STR.aggiungiLista(Array.isArray(a.voci) ? a.voci : [a.voci || '']); if (!n.length) return null;
+    return { ok: true, t: 'Lista spesa: ' + n.join(', '), vai: '#lista' };
+  }
+  if (a.azione === 'spesa') {
+    const x = STR.aggiungiSpesa(Number(a.importo), a.categoria, a.nota); if (!x) return { ok: false, t: 'Non ho capito l’importo: ripetimelo.', vai: 'chat' };
+    return { ok: true, t: 'Spesa: ' + x.imp.toLocaleString('it-IT', { minimumFractionDigits: 2 }) + ' € · ' + x.cat, vai: '#spese' };
   }
   if (a.azione === 'attivita') {
     const titolo = String(a.titolo || '').trim().slice(0, 140); if (!titolo) return null;
@@ -764,7 +805,7 @@ function foglioEvento(id) {
     '<div class="campo"><label>Avviso</label><select id="ev-avviso">' + opz(AVVISI, ev.avviso == null ? 15 : ev.avviso) + '</select></div></div>' +
     '<div class="campo"><label>Ripeti</label><select id="ev-ripeti">' + opz([['no', 'Mai'], ['giorno', 'Ogni giorno'], ['settimana', 'Ogni settimana'], ['mese', 'Ogni mese']], ev.ripeti || 'no') + '</select></div>' +
     '<div class="campo"><label>Note</label><textarea id="ev-note" rows="2">' + esc(ev.note || '') + '</textarea></div>' +
-    '<p class="piccolo-testo">Gli avvisi suonano mentre Orbis è aperta. Per essere avvisata anche ad app chiusa, aggiungi l’impegno al Calendario del telefono.</p>' +
+    '<p class="piccolo-testo">' + (pushAttive() ? 'La notifica arriva anche a Orbis chiusa.' : 'Per ricevere la notifica anche a Orbis chiusa attivala in Impostazioni → Notifiche.') + '</p>' +
     '<div class="azioni"><button class="btn pri" id="ev-salva">Salva</button><button class="btn" id="ev-cal">Aggiungi al Calendario del telefono</button>' +
     (e ? '<button class="btn pericolo" id="ev-del">Elimina</button>' : '') + '<button class="btn" data-az="chiudi-foglio">Annulla</button></div>');
   $('#ev-tutto', c).onchange = () => { $('#ev-ora', c).disabled = $('#ev-tutto', c).checked; };
@@ -840,39 +881,147 @@ async function consegnaFile(nome, mime, testo, msg) {
   toast(msg || (ios ? 'Se non si apre il Calendario, usa Condividi → Aggiungi al Calendario.' : 'File scaricato: aprilo per aggiungerlo al Calendario.'), 4500);
 }
 
-/* avvisi mentre l'app è aperta */
+/* ======================= avvisi e notifiche =======================
+   Il "piano" e' l'elenco dei prossimi avvisi. Sta sul telefono (IndexedDB) dove lo legge anche il service worker;
+   al server vanno soltanto gli orari, per farsi svegliare quando Orbis e' chiusa. */
 let swReg = null;
-function avvisa(titolo, corpo) {
+const cfgN = k => { const v = S.cfg[k]; return v === undefined ? { nAgenda: true, nAttivita: true, nEsami: true, nAbitudini: true, nMattina: false, nOra: '09:00', nSera: '20:30', nOraM: '08:00' }[k] : v; };
+function idb(modo, f) {
+  return new Promise((ok, ko) => {
+    let r; try { r = indexedDB.open('orbis-avvisi', 1); } catch (e) { ko(e); return; }
+    r.onupgradeneeded = () => r.result.createObjectStore('k');
+    r.onerror = () => ko(r.error);
+    r.onsuccess = () => { const db = r.result, t = db.transaction('k', modo), q = f(t.objectStore('k')); t.oncomplete = () => { db.close(); ok(q && q.result); }; t.onerror = t.onabort = () => { db.close(); ko(t.error); }; };
+  });
+}
+const scriviPiano = l => idb('readwrite', o => o.put(l, 'piano')).catch(() => 0);
+const leggiPiano = () => idb('readonly', o => o.get('piano')).catch(() => []);
+const segnaMostrato = k => idb('readwrite', o => { const q = o.get('mostrati'); q.onsuccess = () => { const m = q.result || {}, l = Date.now() - 3 * 864e5; Object.keys(m).forEach(x => { if (m[x] < l) delete m[x]; }); m[k] = Date.now(); o.put(m, 'mostrati'); }; return null; }).catch(() => 0);
+
+function pianoAvvisi() {
+  const ora = Date.now(), oggi = new Date(), out = [];
+  const alle = (d, hm) => { const p = String(hm).split(':').map(Number); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), p[0], p[1] || 0).getTime(); };
+  const agg = (id, q, t, c, v) => { if (q > ora - 36e5) out.push({ k: id + '@' + Math.round(q / 60000), q, t, c, v }); };
+  for (let i = 0; i <= 60; i++) {
+    const d = aggiungiGiorni(oggi, i), ds = ymd(d), ev = eventiDelGiorno(ds);
+    if (cfgN('nAgenda')) ev.forEach(e => {
+      if (e.avviso == null || e.avviso < 0) return;
+      const ini = alle(d, e.ora || cfgN('nOra')), q = ini - (e.ora || e.avviso >= 1440 ? e.avviso : 0) * 60000, dq = ymd(new Date(q));
+      const g = dq === ds ? '' : dq === ymd(aggiungiGiorni(d, -1)) ? 'Domani' : fmtData(d);
+      agg('ev-' + e.id + '-' + ds, q, e.titolo, e.ora ? (g ? g + ' alle ' : e.avviso ? 'Alle ' : 'Adesso, alle ') + e.ora : (g || 'Oggi'), 'agenda');
+    });
+    const att = S.attivita.filter(t => !t.fatta && t.scad === ds);
+    if (cfgN('nAttivita')) att.forEach(t => agg('at-' + t.id, alle(d, cfgN('nOra')), t.titolo, 'Da fare entro oggi', 'attivita'));
+    if (cfgN('nAbitudini') && i <= 30) {
+      const m = S.abitudini.filter(a => inprog(a, d) && !a.log[ds]);
+      if (m.length) agg('ab', alle(d, cfgN('nSera')), 'Le tue abitudini', (i ? 'Hai segnato tutto oggi? ' : 'Ti manca: ') + m.slice(0, 4).map(a => a.nome).join(', '), 'abitudini');
+    }
+    if (cfgN('nMattina') && i <= 30) {
+      const p = []; if (ev.length) p.push(ev.length + (ev.length === 1 ? ' impegno' : ' impegni') + ' (' + ev.slice(0, 2).map(e => (e.ora ? e.ora + ' ' : '') + e.titolo).join(', ') + (ev.length > 2 ? '…' : '') + ')');
+      if (att.length) p.push(att.length + (att.length === 1 ? ' cosa da fare' : ' cose da fare')); if (p.length) agg('ma', alle(d, cfgN('nOraM')), 'La tua giornata', p.join(' · '), 'oggi');
+    }
+  }
+  if (cfgN('nEsami')) S.esami.forEach(e => { if (!e.data) return; [7, 3, 1, 0].forEach(n => agg('es-' + e.id + '-' + n, alle(aggiungiGiorni(daYmd(e.data), -n), n ? cfgN('nOra') : '07:30'), e.nome, n ? (n === 1 ? 'L’esame è domani' : 'Mancano ' + n + ' giorni all’esame') : 'L’esame è oggi. In bocca al lupo!', 'esami')); });
+  if (timer && timer.fine) agg('timer', timer.fine, timer.tipo === 'focus' ? 'Sessione completata' : 'Pausa finita', timer.tipo === 'focus' ? timer.durata + ' minuti' + (timer.tema ? ' di ' + timer.tema : '') : 'Si riparte?', 'studio');
+  const co = Arch.leggi('conto', null); if (co && co.fine) agg('conto', co.fine, 'Tempo scaduto', co.nome || 'Il conto alla rovescia è finito', '#conto');
+  const pr = Arch.leggi('ntProva', 0); if (pr) agg('prova', pr, 'Funziona!', 'Le notifiche di Orbis arrivano anche ad app chiusa.', 'oggi');
+  return out.sort((a, b) => a.q - b.q).slice(0, 200);
+}
+
+let piano = [], pianoT = 0, inInvio = null;
+function programmaAvvisi() { clearTimeout(pianoT); piano = []; pianoT = setTimeout(inviaPiano, 1500); }
+const pushAttive = () => { try { return Notification.permission === 'granted' && (!modoAccount || !!Arch.leggi('push', null)); } catch (e) { return false; } };
+/* salva il piano sul telefono e, se gli orari sono cambiati, li manda al server */
+async function inviaPiano() {
+  clearTimeout(pianoT); piano = pianoAvvisi(); scriviPiano(piano);
+  const p = Arch.leggi('push', null); if (!p || !modoAccount || !AUTH || !AUTH.token) return true;
+  const orari = piano.filter(x => x.q > Date.now()).map(x => Math.ceil(x.q / 60000)).filter((x, i, l) => !i || l[i - 1] !== x), firma = p.endpoint.slice(-24) + orari.join(',');
+  if (inInvio) await inInvio.catch(() => 0);
+  if (Arch.leggi('pushFirma', '') === firma) return true;
+  inInvio = server('push_salva', { token: AUTH.token, endpoint: p.endpoint, origine: location.origin, orari });
+  try { await inInvio; Arch.scrivi('pushFirma', firma); return true; } catch (e) { return false; } finally { inInvio = null; } // se manca internet si riprova alla prossima apertura
+}
+const b64Byte = t => { const b = atob(t.replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function iscrivi(pub) {
+  const reg = swReg || await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+  if (sub && Arch.leggi('pushPub', '') !== pub) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64Byte(pub) });
+  Arch.scrivi('push', { endpoint: sub.endpoint }); Arch.scrivi('pushPub', pub);
+}
+const aggiornaNotifiche = () => { if (vistaCorr === 'impostazioni') renderImpostazioni(); else if (vistaCorr === 'oggi') renderOggi(); };
+let ntMsg = '';
+async function attivaPush() {
+  ntMsg = '';
+  if (ios && !standalone()) { toast('Su iPhone prima installa Orbis: Safari → Condividi → Aggiungi alla schermata Home. Poi attiva le notifiche da lì.', 7000); return; }
+  if (!('Notification' in window)) { toast('Questo browser non supporta le notifiche.'); return; }
+  let r = Notification.permission; try { if (r !== 'granted') r = await Notification.requestPermission(); } catch (e) { /* niente */ }
+  if (r !== 'granted') { ntMsg = 'Il telefono sta bloccando le notifiche: apri le impostazioni di Chrome per questo sito (o dell’app Orbis) e consentile.'; toast(ntMsg, 6000); aggiornaNotifiche(); return; }
+  if (modoAccount) {
+    try {
+      if (!('PushManager' in window)) throw new ErroreIA('Questo browser non riceve notifiche ad app chiusa.', 0);
+      const i = await server('push_info', { token: AUTH.token });
+      if (!i.attive || !i.pub) throw new ErroreIA('Sul server le notifiche non sono ancora attive (menu Orbis → 3) Attiva le notifiche).', 'push');
+      await iscrivi(i.pub); Arch.scrivi('pushFirma', '');
+      if (!(await inviaPiano())) { Arch.scrivi('push', null); throw new ErroreIA('Il server non ha salvato gli orari: riprova.', 0); }
+      toast('Notifiche attive, anche a Orbis chiusa.', 4000);
+    } catch (e) { ntMsg = 'Per ora arrivano solo a Orbis aperta. ' + (e.codice === 'dati' ? 'Il server è ancora la versione vecchia: va aggiornato Codice.gs.' : e instanceof ErroreIA ? e.message : 'Il telefono non ha accettato l’iscrizione (' + e.name + ').'); toast(ntMsg, 7000); }
+  } else toast('Notifiche attive mentre Orbis è aperta.', 4000);
+  aggiornaNotifiche();
+}
+async function rinnovaPush() { // il telefono puo' cambiare indirizzo: a ogni avvio si controlla
+  if (!modoAccount || !Arch.leggi('push', null) || !AUTH || !AUTH.token) return;
+  try { if (Notification.permission !== 'granted') { Arch.scrivi('push', null); return; } const i = await server('push_info', { token: AUTH.token }); if (i.attive && i.pub) { await iscrivi(i.pub); if (Date.now() - Arch.leggi('pushGiro', 0) > 864e5) { Arch.scrivi('pushFirma', ''); Arch.scrivi('pushGiro', Date.now()); } await inviaPiano(); } } catch (e) { /* si riprova al prossimo avvio */ }
+}
+async function spegniPush() {
+  if (!Arch.leggi('push', null)) return;
+  try { const reg = swReg || await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { /* niente */ }
+  try { if (AUTH && AUTH.token) await server('push_via', { token: AUTH.token }); } catch (e) { /* offline: la riga cade da sola */ }
+  Arch.scrivi('push', null); Arch.scrivi('pushFirma', '');
+}
+async function provaNotifica() {
+  if (!modoAccount) { avvisa({ k: 'prova@' + Date.now(), t: 'Funziona!', c: 'Le notifiche arrivano mentre Orbis è aperta.', v: 'oggi' }); return; }
+  Arch.scrivi('ntProva', Date.now() + 60000);
+  toast((await inviaPiano()) ? 'Adesso chiudi Orbis: la notifica arriva entro 2 minuti.' : 'Non riesco a parlare con il server: riprova.', 7000);
+}
+function cartaNotifiche() {
+  const on = pushAttive(), sup = 'Notification' in window, neg = sup && Notification.permission === 'denied';
+  const sp = (k, t) => '<div class="riga"><label for="in-' + k + '">' + t + '</label><input id="in-' + k + '" type="checkbox" class="fisso" data-cfg="' + k + '"' + (cfgN(k) ? ' checked' : '') + '></div>', or = (k, t) => '<div class="riga"><label for="in-' + k + '">' + t + '</label><input id="in-' + k + '" type="time" class="fisso ora-n" data-cfg="' + k + '" value="' + esc(cfgN(k)) + '"></div>';
+  return '<div class="card" id="carta-notifiche"><h3>Notifiche</h3>' + (!sup && !ios ? '<p>Questo browser non supporta le notifiche.</p>' :
+    '<p class="' + (on ? 'stato-ok' : '') + '">' + (on ? (modoAccount ? '✓ Attive, anche a Orbis chiusa.' : '✓ Attive mentre Orbis è aperta. Per quelle ad app chiusa serve la versione con login.') : neg ? 'Bloccate dal telefono: consentile nelle impostazioni del sito.' : 'Spente.') + '</p>' + (ntMsg && !on ? '<p class="stato-err">' + esc(ntMsg) + '</p>' : '') +
+    (on ? '<div class="azioni"><button class="btn" data-az="nt-prova">Prova</button>' + (modoAccount ? '<button class="btn" data-az="nt-spegni">Spegni</button>' : '') + '</div>' : '<button class="btn pri largo" data-az="notifiche">Attiva le notifiche</button>')) +
+    '<div class="etichetta">Di che cosa ti avviso</div>' + sp('nAgenda', 'Impegni in agenda') + sp('nAttivita', 'Attività in scadenza') + sp('nEsami', 'Esami (7, 3, 1 giorno prima)') + sp('nAbitudini', 'Abitudini non segnate') + sp('nMattina', 'Riepilogo del mattino') +
+    '<div class="etichetta">A che ora</div>' + or('nOra', 'Scadenze, esami, eventi di tutto il giorno') + or('nSera', 'Abitudini') + or('nOraM', 'Riepilogo del mattino') +
+    '<p>Possono arrivare con un minuto o due di ritardo.' + (modoAccount ? ' Al server vanno solo gli orari, mai i titoli.' : '') + '</p></div>';
+}
+function apriDaNotifica(v) { if (sheetAperto) chiudiFoglio(); if (v[0] === '#' ? STR.T[v.slice(1)] : VISTE.indexOf(v) >= 0 && v !== 'strumento') mostraVista(v); }
+
+function avvisa(x) {
   const a = $('#avviso');
-  a.innerHTML = '<div><div>' + esc(titolo) + '</div><div class="piccolo-testo" style="color:#e9defc">' + esc(corpo) + '</div></div><button data-az="chiudi-avviso">OK</button>';
+  a.innerHTML = '<div><div>' + esc(x.t) + '</div><div class="piccolo-testo" style="color:#e9defc">' + esc(x.c) + '</div></div><button data-az="chiudi-avviso">OK</button>';
   a.hidden = false; clearTimeout(a._t); a._t = setTimeout(() => { a.hidden = true; }, 15000);
   try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { /* niente */ }
-  try { if ('Notification' in window && Notification.permission === 'granted' && swReg && swReg.showNotification) swReg.showNotification(titolo, { body: corpo, icon: 'icons/icon-192.png', tag: titolo + corpo }); } catch (e) { /* niente */ }
+  if (/^conto@/.test(x.k)) suono();
+  segnaMostrato(x.k);
+  try { if ('Notification' in window && Notification.permission === 'granted' && swReg && swReg.showNotification) swReg.showNotification(x.t, { body: x.c, icon: 'icons/icon-192.png', tag: x.k, data: { vai: x.v } }); } catch (e) { /* niente */ }
   Mascotte.reagisci('sorpreso', 2800);
 }
-function controllaAvvisi() {
-  if (bloccata) return;
-  const ora = new Date();
-  for (let off = 0; off <= 1; off++) {
-    const d = aggiungiGiorni(ora, off), ds = ymd(d);
-    eventiDelGiorno(ds).forEach(e => {
-      if (e.avviso == null || e.avviso < 0) return;
-      const p = e.ora ? e.ora.split(':').map(Number) : [9, 0];
-      const inizio = new Date(d.getFullYear(), d.getMonth(), d.getDate(), p[0], p[1]);
-      const quando = new Date(inizio.getTime() - (e.ora ? e.avviso : 0) * 60000);
-      const chiave = e.id + '@' + ds;
-      const fineFinestra = e.ora ? new Date(inizio.getTime() + 60 * 60000) : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59);
-      if (ora >= quando && ora <= fineFinestra && !S.avvisati[chiave]) {
-        S.avvisati[chiave] = Date.now(); salva('avvisati');
-        const min = Math.round((inizio - ora) / 60000);
-        avvisa(e.titolo, e.ora ? (min > 1 ? 'Tra ' + min + ' minuti (ore ' + e.ora + ')' : 'Ora! (ore ' + e.ora + ')') : 'Oggi');
-      }
-    });
-  }
-  const limite = Date.now() - 3 * 864e5; let sporco = false;
-  Object.keys(S.avvisati).forEach(k => { if (S.avvisati[k] < limite) { delete S.avvisati[k]; sporco = true; } });
-  if (sporco) salva('avvisati');
+let inControllo = false;
+async function controllaAvvisi() {
+  if (bloccata || inControllo) return; inControllo = true;
+  try {
+    const ora = Date.now(); if (!piano.length) piano = pianoAvvisi();
+    const pronti = piano.filter(x => x.q <= ora && x.q > ora - 36e5 && !S.avvisati[x.k]);
+    if (pronti.length) {
+      const m = await idb('readonly', o => o.get('mostrati')).catch(() => null) || {}; // gia' mostrati dal telefono ad app chiusa
+      pronti.forEach(x => { S.avvisati[x.k] = ora; if (!m[x.k]) avvisa(x); });
+      piano = piano.filter(x => x.q > ora);
+      const l = ora - 3 * 864e5; Object.keys(S.avvisati).forEach(k => { if (S.avvisati[k] < l) delete S.avvisati[k]; });
+      salva('avvisati');
+    }
+  } finally { inControllo = false; }
 }
+function controllaScadenza() { if (piano.length && piano[0].q <= Date.now() && !/^timer@/.test(piano[0].k)) controllaAvvisi(); }
+
 
 /* ======================= appunti ======================= */
 let cercaAppunti = '';
@@ -1103,7 +1252,7 @@ function cartaBatterie() {
     h += '<div class="bat-riga' + (sl.on === false ? ' spenta' : '') + '"><div class="bat-t"><b>' + esc(nomeSlot(sl)) + '</b> <span class="piccolo-testo">' + (sl.nome ? esc((PROV[sl.provider] || PROV.groq).nome) : '') + (sl.main ? (sl.nome ? ' · ' : '') + 'principale' : '') + '</span> ' + stato + '</div>' +
       '<div class="bat"><i class="' + liv + '" style="width:' + Math.max(2, bat.pct) + '%"></i><span>' + bat.pct + '%</span></div>' +
       '<div class="bat-s">' + esc(bat.testo) + (sl.model ? '<br>Modello: ' + esc(sl.model) : '') + '</div>' +
-      (sl.main ? '' : '<div class="azioni"><button class="btn piccolo" data-az="chiave-verifica" data-id="' + sl.id + '">Verifica</button><button class="btn piccolo" data-az="chiave-su" data-id="' + sl.id + '">▲ Su</button><button class="btn piccolo" data-az="chiave-on" data-id="' + sl.id + '">' + (sl.on === false ? 'Accendi' : 'Spegni') + '</button><button class="btn piccolo pericolo" data-az="chiave-del" data-id="' + sl.id + '">Elimina</button></div>') + '</div>';
+      (sl.main ? '' : '<div class="azioni"><button class="btn piccolo" data-az="chiave-verifica" data-id="' + sl.id + '">Verifica</button><button class="btn piccolo" data-az="chiave-lim" data-id="' + sl.id + '">Limite</button><button class="btn piccolo" data-az="chiave-su" data-id="' + sl.id + '">▲ Su</button><button class="btn piccolo" data-az="chiave-on" data-id="' + sl.id + '">' + (sl.on === false ? 'Accendi' : 'Spegni') + '</button><button class="btn piccolo pericolo" data-az="chiave-del" data-id="' + sl.id + '">Elimina</button></div>') + '</div>';
   });
   h += '<button class="btn largo" data-az="nuova-chiave">+ Aggiungi un’altra chiave</button>' +
     '<p>Orbis usa le chiavi nell’ordine in cui le vedi: se una è in pausa o ha finito il limite, passa da sola alla successiva. Dove il servizio comunica i limiti la batteria è esatta, altrimenti è una stima (puoi correggere il limite giornaliero di ogni chiave). Ogni «Verifica» usa 1 richiesta.</p></div>';
@@ -1111,7 +1260,7 @@ function cartaBatterie() {
 }
 function foglioChiave() {
   const c = apriFoglio('<h2>Aggiungi una chiave</h2>' +
-    '<div class="campo"><label>Servizio</label><select id="ck-prov">' + Object.keys(PROV).map(p => '<option value="' + p + '">' + PROV[p].nome + '</option>').join('') + '</select></div>' +
+    '<div class="campo"><label>Servizio</label><select id="ck-prov">' + Object.keys(PROV).filter(p => p !== 'orbis').map(p => '<option value="' + p + '">' + PROV[p].nome + '</option>').join('') + '</select></div>' +
     '<p class="piccolo-testo" id="ck-link"></p>' +
     '<div class="campo"><label>Chiave</label><input id="ck-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
     '<div class="campo"><label>Nome (facoltativo)</label><input id="ck-nome" maxlength="30" placeholder="Per esempio: Groq di Marco"></div>' +
@@ -1141,10 +1290,10 @@ function renderImpostazioni() {
     h += '<div class="card"><h3>Il tuo account</h3><p style="color:var(--testo)">' + esc(a.email || '') + ' <span class="badge">' + (a.piano === 'plus' ? 'Plus' : 'Base') + '</span></p>' +
       '<p>Messaggi di oggi: ' + (a.usati || 0) + ' su ' + (a.limite || '?') + '.</p>' +
       (a.piano === 'plus' ? '' : '<p>Il piano Plus aggiunge lo studio con IA, i riassunti e più messaggi al giorno.</p>') +
-      '<button class="btn largo" data-az="esci">Esci da questo telefono</button></div>';
+      '<button class="btn largo" data-az="esci">Esci da questo telefono</button></div>' + cartaBatterie();
   } else {
     h += '<div class="card"><h3>Chiave principale</h3>' +
-    '<div class="campo"><label>Servizio</label><select data-cfg="provider">' + Object.keys(PROV).map(p => '<option value="' + p + '"' + (S.cfg.provider === p ? ' selected' : '') + '>' + PROV[p].nome + (p === 'groq' ? ' (consigliato)' : '') + '</option>').join('') + '</select></div>' +
+    '<div class="campo"><label>Servizio</label><select data-cfg="provider">' + Object.keys(PROV).filter(p => p !== 'orbis').map(p => '<option value="' + p + '"' + (S.cfg.provider === p ? ' selected' : '') + '>' + PROV[p].nome + (p === 'groq' ? ' (consigliato)' : '') + '</option>').join('') + '</select></div>' +
     '<div class="campo"><label>Chiave</label><div class="riga"><input data-cfg="key" id="in-chiave" type="password" value="' + esc(S.cfg.key) + '" placeholder="' + (PROV[S.cfg.provider] || PROV.groq).ph + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
     '<button class="btn piccolo fisso" data-az="mostra-chiave">Mostra</button></div></div>' +
     '<div class="campo"><label>Modello (si sceglie da solo)</label><input data-cfg="model" value="' + esc(S.cfg.model) + '" placeholder="automatico" autocapitalize="off" autocorrect="off"></div>' +
@@ -1160,8 +1309,7 @@ function renderImpostazioni() {
   h += '<div class="card"><h3>Mascotte</h3><div class="riga"><label>Colore</label><input data-cfg="tinta" type="color" value="' + esc(S.cfg.tinta || '#ffffff') + '" style="width:90px" class="fisso"><button class="btn piccolo fisso" data-az="tinta-bianca">Bianco</button></div>' +
     '<div class="azioni"><button class="btn piccolo" data-az="test-masc" data-s="saluta">Saluta</button><button class="btn piccolo" data-az="test-masc" data-s="felice">Felice</button><button class="btn piccolo" data-az="test-masc" data-s="triste">Triste</button><button class="btn piccolo" data-az="test-masc" data-s="sorpreso">Sorpresa</button><button class="btn piccolo" data-az="test-masc" data-s="coccole">Coccole</button></div>' +
     '<p>Nella chat tocca la mascotte, o passaci il dito sopra, per accarezzarla. Vedrai la prova nella scheda Chat.</p></div>';
-  h += '<div class="card"><h3>Avvisi</h3><p>Orbis ti avvisa degli impegni mentre è aperta. Per gli avvisi ad app chiusa, aggiungi gli impegni al Calendario del telefono.</p>' +
-    ('Notification' in window ? '<button class="btn largo" data-az="notifiche">Attiva le notifiche (' + (Notification.permission === 'granted' ? 'attive' : Notification.permission === 'denied' ? 'bloccate' : 'da attivare') + ')</button>' : '<p>Questo browser non supporta le notifiche.</p>') + '</div>';
+  h += cartaNotifiche();
   if (!modoAccount) {
     h += '<div class="card"><h3>Codice di configurazione</h3><p>Per usare Orbis su un altro telefono senza ricopiare la chiave: crea un codice e incollalo nell’altra app.</p>' +
     '<button class="btn largo" data-az="crea-codice">Crea il codice</button><div id="zona-codice"></div>' +
@@ -1175,7 +1323,7 @@ function renderImpostazioni() {
   h += '<div class="card"><h3>Installazione</h3>' + (standalone() ? '<p class="stato-ok">✓ Orbis è installata su questo telefono.</p>' :
     (installEvt ? '<button class="btn pri largo" data-az="installa">Installa Orbis</button>' :
       (ios ? '<p>Su iPhone: apri questa pagina in <b>Safari</b>, tocca <b>Condividi</b> (il quadrato con la freccia) → <b>Aggiungi alla schermata Home</b>.</p>' : '<p>Dal menu del browser (⋮) scegli <b>Installa app</b> o <b>Aggiungi a schermata Home</b>.</p>'))) +
-    '<p class="piccolo-testo">Orbis Mobile · versione 1.0</p></div></div>';
+    '<p class="piccolo-testo">Orbis Mobile</p></div></div>';
   v.innerHTML = h;
 }
 
@@ -1311,7 +1459,7 @@ function segnaAbitudine(id, d) {
 
 /* ---------- timer di studio ---------- */
 let timer = Arch.leggi('timer', null), audioCtx = null, wake = null;
-const salvaTimer = () => Arch.scrivi('timer', timer);
+const salvaTimer = () => { Arch.scrivi('timer', timer); programmaAvvisi(); };
 function suono() {
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); const t = audioCtx.currentTime;
@@ -1334,6 +1482,7 @@ function avviaTimer(tipo, min, tema) {
 function finisciTimer() {
   const t = timer; if (!t) return;
   timer = { tipo: t.tipo, durata: t.durata, fine: null, rimasto: null, tema: t.tema, finito: true }; salvaTimer();
+  S.avvisati['timer@' + Math.round(t.fine / 60000)] = Date.now(); salva('avvisati'); segnaMostrato('timer@' + Math.round(t.fine / 60000));
   if (t.tipo === 'focus') { S.focus.push({ id: nuovoId(), ts: t.fine || Date.now(), min: t.durata, tema: t.tema || '' }); salva('focus'); }
   suono(); try { if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]); } catch (e) { /* niente */ }
   tieniSveglio(false); Mascotte.reagisci('felice', 4000);
@@ -1341,7 +1490,7 @@ function finisciTimer() {
   if (vistaCorr === 'studio') renderStudio(); else renderTimer();
   if (vistaCorr === 'oggi') renderOggi();
 }
-function tickTimer() { if (timer && timer.fine && Date.now() >= timer.fine) finisciTimer(); else aggiornaTimer(); }
+function tickTimer() { controllaScadenza(); if (timer && timer.fine && Date.now() >= timer.fine) finisciTimer(); else aggiornaTimer(); }
 function aggiornaTimer() {
   const t = $('#t-tempo'); if (!t || !timer || timer.finito) return;
   t.textContent = mmss(restante());
@@ -1495,6 +1644,11 @@ function renderOggi() {
   let h = '<div class="testata"><div><div class="oggi-saluto">' + saluto + (S.cfg.nome ? ', ' + esc(S.cfg.nome) : '') + '</div><div class="oggi-data">' + esc(fmtData(ora)) + '</div></div></div><div class="scorri">';
   const ex = prossimoEsame();
   if (ex && diffGiorni(ex.data) <= 45) h += '<button class="banner-es" data-az="vista" data-vista="esami">📚 ' + esc(ex.nome) + ' · <b>' + esc(tra(ex.data)) + '</b></button>';
+  if (!pushAttive() && 'Notification' in window && Date.now() - Arch.leggi('ntDopo', 0) > 7 * 864e5) h += '<div class="card nt-b"><b>🔔 Attiva le notifiche</b><div class="oggi-s">Così Orbis ti avvisa di impegni, scadenze ed esami' + (modoAccount ? ' anche quando è chiusa.' : '.') + '</div><div class="oggi-az"><button data-az="notifiche">Attiva</button><button data-az="nt-dopo">Non ora</button></div></div>';
+  const pref = S.preferiti.map(STR.trova).filter(Boolean);
+  if (pref.length) h += '<div class="pref-r">' + pref.map(x => '<button data-az="strumento" data-id="' + x.id + '"><i>' + STR.icona(x.id) + '</i>' + x.nome + '</button>').join('') + '</div>';
+  const lez = S.orario.filter(x => x.g === (ora.getDay() + 6) % 7).sort((a, b) => a.da.localeCompare(b.da));
+  if (lez.length) h += '<div class="card"><h3>Lezioni di oggi</h3>' + lez.map(x => '<button class="oggi-r' + ((x.a || x.da) < hm ? ' passato' : '') + '" data-az="strumento" data-id="orario"><b>' + esc(x.da) + '</b> ' + esc(x.m) + (x.l ? ' · ' + esc(x.l) : '') + '</button>').join('') + '</div>';
   const ev = eventiDelGiorno(o);
   h += '<div class="card"><h3>Impegni di oggi</h3>';
   if (ev.length) h += ev.slice(0, 5).map(e => '<button class="oggi-r' + (e.ora && e.ora < hm ? ' passato' : '') + '" data-az="evento" data-id="' + esc(e.id) + '"><b>' + (e.ora ? esc(e.ora) : 'Tutto il giorno') + '</b> ' + esc(e.titolo) + '</button>').join('') + (ev.length > 5 ? '<div class="oggi-s">e altri ' + (ev.length - 5) + '</div>' : '');
@@ -1516,25 +1670,43 @@ function renderOggi() {
 }
 
 /* ---------- altro e ricerca ---------- */
+let menuCat = '';
+const tesseraStr = x => '<button class="menu-t" data-az="strumento" data-id="' + x.id + '"><i>' + STR.icona(x.id) + '</i><span>' + x.nome + '</span></button>';
 function renderAltro() {
-  const v = $('#v-altro'), ex = prossimoEsame(), fare = S.attivita.filter(t => !t.fatta).length;
-  const voci = [['appunti', '📝', 'Appunti', S.appunti.length + (S.appunti.length === 1 ? ' appunto' : ' appunti')], ['attivita', '✅', 'Attività', fare + ' da fare'],
-    ['abitudini', '🔥', 'Abitudini', S.abitudini.length ? S.abitudini.length + ' attive' : 'serie giornaliere'], ['esami', '🎓', 'Esami e voti', ex ? ex.nome + ' ' + tra(ex.data) : 'media e calcolatrice'], ['impostazioni', '⚙️', 'Impostazioni', 'account, voce, backup']];
-  v.innerHTML = testata('Altro') + '<div class="scorri"><div class="campo"><input id="cerca-glob" type="search" placeholder="Cerca in tutto Orbis" autocomplete="off"></div><div id="risultati-glob"></div>' +
-    '<div class="griglia" id="menu-altro">' + voci.map(x => '<button class="tessera" data-az="vista" data-vista="' + x[0] + '"><span class="emo">' + x[1] + '</span><b>' + x[2] + '</b><i>' + esc(x[3]) + '</i></button>').join('') + '</div></div>';
+  const v = $('#v-altro'), pref = S.preferiti.map(STR.trova).filter(Boolean), cat = STR.CATEGORIE.map(c => c[0]);
+  if (cat.indexOf(menuCat) < 0) menuCat = '';
+  v.innerHTML = testata('Menu') + '<div class="menu-alto"><input id="cerca-glob" type="search" placeholder="Cerca uno strumento o nei tuoi dati" autocomplete="off" aria-label="Cerca"><div class="menu-c"><button data-az="menu-cat" data-c=""' + (menuCat ? '' : ' class="attiva"') + '>Tutto</button>' + cat.map(c => '<button data-az="menu-cat" data-c="' + esc(c) + '"' + (menuCat === c ? ' class="attiva"' : '') + '>' + esc(c) + '</button>').join('') + '</div></div>' +
+    '<div class="scorri"><div id="risultati-glob"></div><div id="menu-altro">' + (pref.length && !menuCat ? '<h2 class="menu-h">Preferiti</h2><div class="menu-g">' + pref.map(tesseraStr).join('') + '</div>' : '') +
+    cat.filter(c => !menuCat || c === menuCat).map(c => '<h2 class="menu-h">' + esc(c) + '</h2><div class="menu-g">' + STR.TUTTI.filter(x => x.cat === c).map(tesseraStr).join('') + '</div>').join('') + '</div></div>';
   $('#cerca-glob').oninput = cercaGlobale;
+  const a = $('.menu-c .attiva', v); if (a && menuCat) a.parentElement.scrollLeft = a.offsetLeft - 60;
+}
+function apriStrumento(id) {
+  const x = STR.trova(id); if (!x) return;
+  if (x.vista === '!notifiche') { mostraVista('impostazioni'); const c = $('#carta-notifiche'); if (c) c.scrollIntoView(); }
+  else if (x.vista === '!file') { mostraVista('chat'); const c = $('#campo'); c.value = 'Crea un documento Word su: '; cresci(); c.focus(); }
+  else if (x.vista) mostraVista(x.vista); else mostraVista('strumento', id);
+}
+function renderStrumento() {
+  const v = $('#v-strumento'), x = STR.trova(strumCorr), on = S.preferiti.indexOf(strumCorr) >= 0;
+  v.innerHTML = '<div class="testata str-t"><h1 class="titolo-vista">' + x.nome + '</h1><button class="stella' + (on ? ' on' : '') + '" data-az="str-pref" aria-label="Preferito" aria-pressed="' + on + '"><svg viewBox="0 0 24 24"><path d="M12 4l2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.800-5 2.800 1.100-5.500L4 9.700 9.600 9z"/></svg></button></div><div class="scorri str-b"></div>';
+  spegniStrum = STR.T[strumCorr]($('.str-b', v)) || null;
 }
 function cercaGlobale() {
   const q = $('#cerca-glob').value.trim().toLowerCase(), r = $('#risultati-glob'), m = $('#menu-altro');
-  if (q.length < 2) { r.innerHTML = ''; m.hidden = false; return; }
+  if (!q) { r.innerHTML = ''; m.hidden = false; return; }
   m.hidden = true;
+  const sz = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), qs = sz(q);
+  const str = STR.TUTTI.filter(x => sz(x.nome + ' ' + x.chiavi).indexOf(qs) >= 0);
+  const tess = str.length ? '<div class="menu-g">' + str.map(tesseraStr).join('') + '</div>' : '';
   const ha = (...t) => t.join(' ').toLowerCase().indexOf(q) >= 0, ris = [];
   S.appunti.filter(a => ha(a.titolo, a.testo)).slice(0, 5).forEach(a => ris.push(['appunto', a.id, '📝', a.titolo || 'Senza titolo', (a.testo || '').replace(/\s+/g, ' ').slice(0, 70)]));
   S.attivita.filter(t => ha(t.titolo, t.note)).slice(0, 5).forEach(t => ris.push(['attivita', t.id, '✅', t.titolo, t.fatta ? 'fatta' : t.scad ? quando(t.scad) : '']));
   S.eventi.filter(e => ha(e.titolo, e.note)).slice(0, 5).forEach(e => ris.push(['evento', e.id, '📅', e.titolo, e.data + (e.ora ? ' ' + e.ora : '')]));
   S.studio.filter(d => ha(d.nome, d.carte.map(c => c.d + ' ' + c.r).join(' '))).slice(0, 5).forEach(d => ris.push(['mazzo', d.id, '🗂', d.nome, d.carte.length + ' carte']));
   S.esami.filter(e => ha(e.nome, e.note)).slice(0, 3).forEach(e => ris.push(['esame', e.id, '🎓', e.nome, tra(e.data)]));
-  r.innerHTML = ris.length ? ris.map(x => '<button class="voce" data-az="cerca-apri" data-t="' + x[0] + '" data-id="' + esc(x[1]) + '"><div class="tit">' + x[2] + ' ' + esc(x[3]) + '</div><div class="sub">' + esc(x[4]) + '</div></button>').join('') : '<div class="vuoto">Nessun risultato.</div>';
+  if (q.length < 2) ris.length = 0;
+  r.innerHTML = tess + (ris.length ? (tess ? '<div class="etichetta">Nei tuoi dati</div>' : '') + ris.map(x => '<button class="voce" data-az="cerca-apri" data-t="' + x[0] + '" data-id="' + esc(x[1]) + '"><div class="tit">' + x[2] + ' ' + esc(x[3]) + '</div><div class="sub">' + esc(x[4]) + '</div></button>').join('') : tess ? '' : '<div class="vuoto">Nessun risultato.</div>');
 }
 function aggiornaVista() {
   if (vistaCorr === 'oggi') renderOggi(); else if (vistaCorr === 'attivita') renderAttivita(); else if (vistaCorr === 'abitudini') renderAbitudini();
@@ -1564,6 +1736,7 @@ const AZ = {
   mazzo: el => foglioMazzo(el.dataset.id),
   'mostra-chiave': el => { const i = $('#in-chiave'); const nascosta = i.type === 'password'; i.type = nascosta ? 'text' : 'password'; el.textContent = nascosta ? 'Nascondi' : 'Mostra'; },
   'nuova-chiave': () => foglioChiave(),
+  'chiave-lim': el => { const c = S.chiavi.find(x => x.id === el.dataset.id); if (!c) return; const v = prompt('Quante richieste al giorno permette questa chiave? (vuoto = automatico)', c.lim || ''); if (v == null) return; c.lim = Math.max(0, parseInt(v, 10) || 0); salva('chiavi'); renderImpostazioni(); },
   'chiave-verifica': async el => {
     const sl = S.chiavi.find(x => x.id === el.dataset.id); if (!sl) return;
     el.disabled = true; el.textContent = '…';
@@ -1584,7 +1757,10 @@ const AZ = {
   'prova-voce': () => { sbloccaVoce(); Mascotte.reagisci('saluta', 3500); parla('Ciao' + (S.cfg.nome ? ' ' + S.cfg.nome : '') + '! Questa è la mia voce. Ti piace?'); },
   'tinta-bianca': () => { S.cfg.tinta = '#ffffff'; salva('cfg'); applicaTinta(); renderImpostazioni(); },
   'test-masc': el => { mostraVista('chat'); setTimeout(() => Mascotte.reagisci(el.dataset.s, 4000), 150); },
-  notifiche: async () => { try { await Notification.requestPermission(); } catch (e) { /* niente */ } renderImpostazioni(); },
+  notifiche: () => attivaPush(),
+  'nt-prova': () => provaNotifica(),
+  'nt-spegni': async () => { await spegniPush(); aggiornaNotifiche(); toast('Notifiche ad app chiusa spente.'); },
+  'nt-dopo': () => { Arch.scrivi('ntDopo', Date.now()); renderOggi(); },
   installa: async () => { if (installEvt) { installEvt.prompt(); try { await installEvt.userChoice; } catch (e) { /* niente */ } installEvt = null; renderImpostazioni(); } },
   'crea-codice': () => {
     if (!S.cfg.key) { toast('Inserisci prima la chiave.'); return; }
@@ -1597,7 +1773,7 @@ const AZ = {
   'applica-codice': () => { if (applicaCodice($('#in-codice').value)) renderImpostazioni(); },
   'esporta-backup': () => {
     const cfg = Object.assign({}, S.cfg); delete cfg.key;
-    consegnaFile('Backup Orbis.json', 'application/json', JSON.stringify({ app: 'orbis-mobile', versione: 2, cfg, eventi: S.eventi, appunti: S.appunti, studio: S.studio, attivita: S.attivita, abitudini: S.abitudini, esami: S.esami, voti: S.voti, focus: S.focus }, null, 1));
+    consegnaFile('Backup Orbis.json', 'application/json', JSON.stringify(Object.assign({ app: 'orbis-mobile', versione: 3, cfg }, DATI.reduce((o, k) => { o[k] = S[k]; return o; }, {})), null, 1));
   },
   'importa-backup': () => $('#file-backup').click(),
   'scarica-file': el => {
@@ -1630,6 +1806,9 @@ const AZ = {
   'esame-apri': el => foglioEsame(el.dataset.id),
   'nuovo-voto': () => foglioVoto(null),
   'voto-apri': el => foglioVoto(el.dataset.id),
+  strumento: el => apriStrumento(el.dataset.id),
+  'str-pref': el => { const id = strumCorr || el.dataset.id, i = S.preferiti.indexOf(id); if (i >= 0) S.preferiti.splice(i, 1); else S.preferiti.push(id); salva('preferiti'); el.classList.toggle('on', i < 0); el.setAttribute('aria-pressed', String(i < 0)); toast(i < 0 ? 'Aggiunto ai preferiti: lo trovi in Oggi e in cima al Menu.' : 'Tolto dai preferiti.'); },
+  'menu-cat': el => { menuCat = el.dataset.c; renderAltro(); },
   'cerca-apri': el => {
     const t = el.dataset.t, id = el.dataset.id;
     if (t === 'appunto') { mostraVista('appunti'); foglioAppunto(id); } else if (t === 'attivita') { mostraVista('attivita'); foglioAttivita(id); }
@@ -1647,14 +1826,15 @@ const AZ = {
   'acc-modo': el => { impostaModoAcc(el.dataset.m); $('#acc-errore').textContent = ''; },
   esci: async () => {
     if (!confirm('Uscire da questo telefono? Per rientrare serviranno email e password.')) return;
+    await spegniPush();
     if (AUTH && AUTH.token) { try { await server('esci', { token: AUTH.token }); } catch (e) { /* offline: il posto si libera da solo al prossimo accesso riuscito */ } }
-    if (confirm('Vuoi anche cancellare da questo telefono agenda, appunti, studio e chat? (Se è il telefono di qualcun altro, conviene di sì.)')) { Arch.cancella(); S.eventi = []; S.appunti = []; S.studio = []; S.attivita = []; S.abitudini = []; S.esami = []; S.voti = []; S.focus = []; timer = null; S.chat = []; S.cfg = Object.assign({}, S.cfg, { nome: '' }); }
+    if (confirm('Vuoi anche cancellare da questo telefono agenda, appunti, studio e chat? (Se è il telefono di qualcun altro, conviene di sì.)')) { Arch.cancella(); DATI.forEach(k => { S[k] = []; }); S.chiavi = []; timer = null; S.chat = []; S.cfg = Object.assign({}, S.cfg, { nome: '' }); }
     AUTH = null; Arch.scrivi('auth', null); mostraAccesso('Sei uscito. Accedi di nuovo quando vuoi.');
   },
-  'cancella-tutto': () => {
+  'cancella-tutto': async () => {
     if (!confirm('Cancellare TUTTI i dati di Orbis da questo telefono (agenda, appunti, studio, chat e chiave)?')) return;
     if (!confirm('Sei sicura? Non si può annullare.')) return;
-    Arch.cancella(); Arch.scrivi('auth', null); location.reload();
+    await spegniPush(); await scriviPiano([]); Arch.cancella(); Arch.scrivi('auth', null); location.reload();
   }
 };
 document.addEventListener('click', ev => {
@@ -1671,9 +1851,9 @@ document.addEventListener('change', ev => {
         const j = JSON.parse(r.result);
         if (j.app !== 'orbis-mobile') throw new Error('x');
         if (!confirm('Importare il backup? I dati attuali di agenda, appunti e studio saranno sostituiti.')) return;
-        ['eventi', 'appunti', 'studio', 'attivita', 'abitudini', 'esami', 'voti', 'focus'].forEach(k => { if (Array.isArray(j[k])) S[k] = j[k]; });
+        DATI.forEach(k => { if (Array.isArray(j[k])) S[k] = j[k]; });
         if (j.cfg) { const k = S.cfg.key; S.cfg = Object.assign(S.cfg, j.cfg, { key: k }); salva('cfg'); }
-        ['eventi', 'appunti', 'studio', 'attivita', 'abitudini', 'esami', 'voti', 'focus'].forEach(salva); applicaTinta(); toast('Backup importato.'); renderImpostazioni();
+        DATI.forEach(salva); applicaTinta(); toast('Backup importato.'); renderImpostazioni();
       } catch (e) { toast('Questo file non è un backup di Orbis.', 4000); }
     };
     r.readAsText(el.files[0]); el.value = ''; return;
@@ -1687,6 +1867,7 @@ document.addEventListener('change', ev => {
   salva('cfg');
   if (k === 'tinta') applicaTinta();
   if (k === 'provider') renderImpostazioni();
+  if (/^n[A-Z]/.test(k)) programmaAvvisi();
   if (k === 'key') { S.cfg.model = ''; salva('cfg'); }
 });
 document.addEventListener('input', ev => {
@@ -1728,7 +1909,7 @@ function avvia() {
   if (haVoce) { try { speechSynthesis.onvoiceschanged = () => { if (vistaCorr === 'impostazioni' && !sheetAperto) renderImpostazioni(); }; } catch (e) { /* niente */ } }
 
   window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); installEvt = ev; if (vistaCorr === 'impostazioni') renderImpostazioni(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) fermaVoce(); else { controllaAvvisi(); tickTimer(); if (timer && timer.fine) tieniSveglio(true); cercaAggiornamento(false); if (modoAccount && !bloccata) verificaSessione(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { fermaVoce(); inviaPiano(); } else { controllaAvvisi(); tickTimer(); if (timer && timer.fine) tieniSveglio(true); cercaAggiornamento(false); if (modoAccount && !bloccata) verificaSessione(); } });
 
   // codice di configurazione nel link (#setup=…)
   if (location.hash.indexOf('#setup=') === 0) {
@@ -1739,10 +1920,11 @@ function avvia() {
 
   $('#acc-form').addEventListener('submit', inviaAccesso);
   mostraVista('oggi');
+  if (location.hash.indexOf('#vai=') === 0) { const v = location.hash.slice(5); history.replaceState(null, '', location.pathname + location.search); apriDaNotifica(v); }
   if (modoAccount) iniziaAccount();
   setTimeout(() => cercaAggiornamento(false), 2500);
   setTimeout(() => Mascotte.reagisci('saluta', 3800), 700);
-  setInterval(controllaAvvisi, 20000); controllaAvvisi();
+  setInterval(controllaAvvisi, 20000); programmaAvvisi(); controllaAvvisi();
   setInterval(tickTimer, 1000); if (timer && timer.fine) tieniSveglio(true);
   (function curiosa() {
     setTimeout(() => {
@@ -1752,11 +1934,14 @@ function avvia() {
   })();
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => { /* senza funzionamento offline */ });
+    navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.vai && !bloccata) apriDaNotifica(e.data.vai); });
+    navigator.serviceWorker.register('sw.js')
+      .then(r => { swReg = r; setTimeout(rinnovaPush, 3000); }).catch(() => { /* senza funzionamento offline */ });
   }
 }
+const STR = window.OrbisStrumenti({ $, $$, esc, pad, ymd, daYmd, aggiungiGiorni, fmtData, nuovoId, Arch, S, salva, toast, copia, suono, tieniSveglio, ios, md, chiediIA, haFunzione, consegnaFile, avvisi: programmaAvvisi });
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
 
 // per le prove automatiche
-window.__orbis = { vai: mostraVista, slots, batteria, bt, chiediIA, S, creaIcs, estraiAzioni, eseguiAzione, migliore, leggiCodice, creaCodice, md, ricorre };
+window.__orbis = { STR, pianoAvvisi, leggiPiano, inviaPiano, vista: () => vistaCorr + (strumCorr ? '#' + strumCorr : ''), vai: mostraVista, slots, batteria, bt, chiediIA, S, creaIcs, estraiAzioni, eseguiAzione, migliore, leggiCodice, creaCodice, md, ricorre };
 })();

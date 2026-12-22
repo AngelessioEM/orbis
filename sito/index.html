@@ -121,14 +121,15 @@
   <main id="v-attivita" class="vista" hidden></main>
   <main id="v-abitudini" class="vista" hidden></main>
   <main id="v-esami" class="vista" hidden></main>
-  <button id="indietro" class="indietro" data-az="vista" data-vista="altro" hidden>‹ Altro</button>
+  <main id="v-strumento" class="vista" hidden></main>
+  <button id="indietro" class="indietro" data-az="vista" data-vista="altro" hidden>‹ Menu</button>
 
   <nav id="schede" class="schede">
     <button data-az="vista" data-vista="oggi" class="attiva"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></svg><span>Oggi</span></button>
     <button data-az="vista" data-vista="chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Chat</span></button>
     <button data-az="vista" data-vista="agenda"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Agenda</span></button>
-    <button data-az="vista" data-vista="studio"><svg viewBox="0 0 24 24"><path d="M3 8l9-4 9 4-9 4z"/><path d="M7 10.5V15c0 1.5 2.5 3 5 3s5-1.5 5-3v-4.5"/></svg><span>Studio</span></button>
-    <button data-az="vista" data-vista="altro"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg><span>Altro</span></button>
+    <button data-az="vista" data-vista="altro"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/></svg><span>Menu</span></button>
+    <button data-az="vista" data-vista="impostazioni"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Impostazioni</span></button>
   </nav>
 
   <div id="foglio" class="foglio" hidden>
@@ -161,6 +162,8 @@
 </div>
 <script src="config.js"></script>
 <script src="creafile.js"></script>
+<script src="qr.js"></script>
+<script src="strumenti.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
