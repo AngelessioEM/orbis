@@ -487,7 +487,7 @@ function iniziaAccount() {
 
 
 /* ======================= aggiornamenti ======================= */
-const VERSIONE = 7, VERSIONE_NOME = '6';
+const VERSIONE = 8, VERSIONE_NOME = '6.1';
 let ultimoControllo = 0, nuovaVersione = 0;
 async function cercaAggiornamento(forza) {
   if (location.protocol === 'file:') return 0;
@@ -509,6 +509,15 @@ function mostraAggiornamento(note) {
 }
 async function applicaAggiornamento() {
   // i dati (localStorage) non vengono toccati: si svuota solo la copia dei file dell'app
+  toast('Scarico la nuova versione…', 8000);
+  // GitHub fa tenere i file al telefono per 10 minuti: qui si riscaricano tutti davvero
+  const file = ['./', 'index.html'].concat($$('script[src], link[rel=stylesheet], link[rel=manifest]').map(e => e.getAttribute('src') || e.getAttribute('href')));
+  const nuovi = async l => Promise.all(l.map(f => fetch(f, { cache: 'reload' }).then(r => r.text())));
+  try {
+    const pagina = (await nuovi(file))[1], altri = [];
+    pagina.replace(/<script src="([^"]+)"/g, (m, f) => { if (file.indexOf(f) < 0) altri.push(f); return m; }); // file aggiunti dalla nuova versione
+    await nuovi(altri);
+  } catch (e) { toast('Serve internet per aggiornare: riprova.'); return; }
   try { if (window.caches) { const k = await caches.keys(); await Promise.all(k.map(x => caches.delete(x))); } } catch (e) { /* niente */ }
   try { if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.update().catch(() => 0))); } } catch (e) { /* niente */ }
   location.reload();

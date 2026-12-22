@@ -1,11 +1,11 @@
 /* Service worker di Orbis: tiene l'app disponibile anche senza internet.
    Strategia: prima la rete (così gli aggiornamenti arrivano subito), se manca internet usa la copia salvata. */
-const CACHE = 'orbis-v8';
+const CACHE = 'orbis-v9';
 const FILE = ['./', 'index.html', 'style.css', 'app.js', 'creafile.js', 'qr.js', 'strumenti.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILE.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim()));
@@ -14,7 +14,7 @@ self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== self.location.origin) return; // le richieste all'IA non si toccano
   e.respondWith(
-    fetch(r).then(resp => {
+    fetch(r.mode === 'navigate' ? r : new Request(r, { cache: 'no-cache' })).then(resp => {
       if (resp && resp.ok) { const copia = resp.clone(); caches.open(CACHE).then(c => c.put(r, copia)); }
       return resp;
     }).catch(() => caches.match(r).then(m => m || caches.match('index.html')))
