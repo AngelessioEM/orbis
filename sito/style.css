@@ -333,3 +333,16 @@ body.tastiera #mascotte-box{height:0;margin:0;opacity:0;pointer-events:none}
 .ch-ab.on{background:rgba(110,231,183,.2);border-color:rgba(110,231,183,.5)}
 .ch-ab i{font-style:normal;font-size:12px}
 .card .att{padding:8px 0}
+
+/* ---- v5.1 batteria ---- */
+.bat-riga{padding:12px 0;border-top:1px solid var(--linea)}
+.bat-riga:first-of-type{border-top:0}
+.bat-riga.spenta{opacity:.55}
+.bat-t{margin-bottom:6px}
+.bat{position:relative;height:22px;border-radius:11px;background:rgba(255,255,255,.1);overflow:hidden}
+.bat i{display:block;height:100%;border-radius:11px;transition:width .4s}
+.bat i.alta{background:linear-gradient(90deg,#34d399,#6ee7b7)}
+.bat i.media{background:linear-gradient(90deg,#f59e0b,#fbbf24)}
+.bat i.bassa{background:linear-gradient(90deg,#ef4444,#ff7a9c)}
+.bat span{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.bat-s{font-size:13px;color:var(--tenue);margin:6px 0 8px;overflow-wrap:anywhere}

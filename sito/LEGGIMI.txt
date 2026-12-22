@@ -1,1 +1,1 @@
-Orbis v5: carica questi 6 file nella cartella "sito" del repository GitHub (sostituendo quelli esistenti). NON toccare config.js. Poi apri Orbis: barra verde "Aggiorna". Controllo: Altro > Impostazioni > Versione 5.
+Orbis v5.1 (include tutta la v5): carica questi 6 file nella cartella "sito" del repository GitHub, sostituendo quelli esistenti. NON toccare config.js. Poi apri Orbis e tocca "Aggiorna". Controllo: Altro > Impostazioni > Versione 5.1.

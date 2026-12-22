@@ -43,6 +43,8 @@ const S = {
   esami: Arch.leggi('esami', []),
   voti: Arch.leggi('voti', []),
   focus: Arch.leggi('focus', []),
+  chiavi: Arch.leggi('chiavi', []),
+  batt: Arch.leggi('batt', {}),
   avvisati: Arch.leggi('avvisati', {})
 };
 const salva = k => Arch.scrivi(k, S[k]);
@@ -158,17 +160,26 @@ async function dettaglioErrore(r) {
   else if (r.status === 404 || (r.status === 400 && /model/i.test(m))) t = 'Il modello scelto non è disponibile.';
   else if (r.status >= 500) t = 'Il servizio dell’IA non risponde. Riprova tra poco.';
   else t = 'Errore dell’IA (' + r.status + '). ' + m.slice(0, 140);
-  return new ErroreIA(t, r.status);
+  const er = new ErroreIA(t, r.status); er.raw = m;
+  const ra = parseFloat(r.headers && r.headers.get && r.headers.get('retry-after')); if (ra > 0) er.retry = ra;
+  return er;
 }
 
-async function elencoModelli() {
-  if (S.cfg.provider === 'gemini') {
-    const r = await http('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': S.cfg.key } });
+const PROV = {
+  groq: { nome: 'Groq', base: 'https://api.groq.com/openai/v1', lim: 1000, url: 'https://console.groq.com/keys', ph: 'gsk_…', nota: 'gratuito, senza carta; non usa le conversazioni per addestrare' },
+  gemini: { nome: 'Google Gemini', lim: 1000, url: 'https://aistudio.google.com/apikey', ph: 'AIza…', nota: 'gratuito; nel piano gratuito Google può usare i contenuti' },
+  openrouter: { nome: 'OpenRouter', base: 'https://openrouter.ai/api/v1', lim: 50, url: 'https://openrouter.ai/keys', ph: 'sk-or-…', nota: 'molti modelli «:free» (circa 50 richieste al giorno)' },
+  cerebras: { nome: 'Cerebras', base: 'https://api.cerebras.ai/v1', lim: 1000, url: 'https://cloud.cerebras.ai', ph: 'csk-…', nota: 'molto veloce, piano gratuito' }
+};
+async function elencoModelli(provider, key) {
+  provider = provider || S.cfg.provider; key = key || S.cfg.key;
+  if (provider === 'gemini') {
+    const r = await http('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
     if (!r.ok) throw await dettaglioErrore(r);
     const j = await r.json();
     return (j.models || []).filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0).map(m => String(m.name).replace(/^models\//, ''));
   }
-  const r = await http('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + S.cfg.key } });
+  const r = await http((PROV[provider] || PROV.groq).base + '/models', { headers: { Authorization: 'Bearer ' + key } });
   if (!r.ok) throw await dettaglioErrore(r);
   const j = await r.json();
   return (j.data || []).map(m => m.id);
@@ -180,6 +191,17 @@ function migliore(provider, lista) {
     const ok = lista.filter(m => !/whisper|guard|tts|playai|distil|embed|vision|safeguard|orpheus|compound|prompt/i.test(m));
     return ok[0] || lista[0] || '';
   }
+  if (provider === 'cerebras') {
+    const pref = ['llama-3.3-70b', 'gpt-oss-120b', 'llama3.1-8b', 'qwen-3-32b'];
+    for (let i = 0; i < pref.length; i++) if (lista.indexOf(pref[i]) >= 0) return pref[i];
+    return lista[0] || '';
+  }
+  if (provider === 'openrouter') {
+    const gratis = lista.filter(m => /:free$/.test(m) && !/vision|image|embed|audio/i.test(m));
+    const pref = [/llama-3\.3-70b/, /gpt-oss-120b/, /gemma-3-27b/, /qwen.*(32b|72b)/, /deepseek/, /llama/];
+    for (let i = 0; i < pref.length; i++) { const t = gratis.filter(m => pref[i].test(m))[0]; if (t) return t; }
+    return gratis[0] || '';
+  }
   const ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]) || 0;
   const cattivi = /image|tts|audio|live|thinking|embedding|aqa|robotics|computer|preview|exp|latest|custom|research|native|dialog/i;
   const flash = lista.filter(n => /^gemini-\d/.test(n) && /flash/.test(n) && !cattivi.test(n));
@@ -188,15 +210,20 @@ function migliore(provider, lista) {
   const pieni = flash.filter(n => !/lite/.test(n)).sort(dec);
   return lite[0] || pieni[0] || lista.filter(n => /^gemini-\d/.test(n) && /flash/.test(n))[0] || '';
 }
-async function scegliModello() {
-  const lista = await elencoModelli();
-  const m = migliore(S.cfg.provider, lista);
+function setModello(id, m) {
+  if (id === 'main') { S.cfg.model = m; salva('cfg'); return; }
+  const c = S.chiavi.find(x => x.id === id); if (c) { c.model = m; salva('chiavi'); }
+}
+async function scegliModelloSlot(sl) {
+  const lista = await elencoModelli(sl.provider, sl.key);
+  const m = migliore(sl.provider, lista);
   if (!m) throw new ErroreIA('Non trovo un modello utilizzabile con questa chiave.', 404);
-  S.cfg.model = m; salva('cfg');
+  sl.model = m; setModello(sl.id, m);
   return m;
 }
+const scegliModello = () => scegliModelloSlot({ id: 'main', provider: S.cfg.provider, key: S.cfg.key });
 
-async function chiama(provider, key, model, msgs, system, max, temp) {
+async function chiama(provider, key, model, msgs, system, max, temp, info) {
   if (provider === 'gemini') {
     const r = await http('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
@@ -211,13 +238,78 @@ async function chiama(provider, key, model, msgs, system, max, temp) {
     const parti = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     return parti.filter(p => !p.thought).map(p => p.text || '').join('').trim();
   }
-  const r = await http('https://api.groq.com/openai/v1/chat/completions', {
+  const r = await http((PROV[provider] || PROV.groq).base + '/chat/completions', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
     body: JSON.stringify({ model, temperature: temp, max_tokens: max, messages: [{ role: 'system', content: system }].concat(msgs) })
   });
   if (!r.ok) throw await dettaglioErrore(r);
+  if (info && r.headers && r.headers.get) {
+    const rem = parseFloat(r.headers.get('x-ratelimit-remaining-requests')), tot = parseFloat(r.headers.get('x-ratelimit-limit-requests'));
+    if (rem >= 0 && tot > 0) { info.rem = rem; info.tot = tot; }
+  }
   const j = await r.json();
   return ((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim();
+}
+
+/* ---- più chiavi e "batteria" (v5.1) ---- */
+const oggiK = () => ymd(new Date());
+function bt(id) {
+  let b = S.batt[id];
+  if (!b || b.d !== oggiK()) b = S.batt[id] = { d: oggiK(), n: 0, rem: null, tot: null, pausa: 0, esaurita: false, errore: '' };
+  return b;
+}
+function slots() {
+  const r = [];
+  if (S.cfg.key) r.push({ id: 'main', provider: S.cfg.provider, key: S.cfg.key, model: S.cfg.model, nome: '', on: true, main: true, lim: 0 });
+  S.chiavi.forEach(c => r.push(Object.assign({ main: false }, c)));
+  return r;
+}
+const nomeSlot = sl => sl.nome || (PROV[sl.provider] || PROV.groq).nome;
+function usabile(sl) { const b = bt(sl.id); return sl.on !== false && !b.esaurita && b.errore !== 'chiave' && (b.pausa || 0) <= Date.now(); }
+function batteria(sl) {
+  const b = bt(sl.id), lim = sl.lim || (PROV[sl.provider] || PROV.groq).lim;
+  if (b.errore === 'chiave') return { pct: 0, stato: 'chiave', testo: 'Chiave non valida o senza permesso.' };
+  if (b.esaurita) return { pct: 0, stato: 'esaurita', testo: 'Limite di oggi raggiunto: si ricarica domani.' };
+  const pausa = (b.pausa || 0) > Date.now() ? 'pausa' : '';
+  if (b.rem != null && b.tot > 0) return { pct: Math.round(100 * b.rem / b.tot), stato: pausa, testo: 'circa ' + Math.round(b.rem) + ' richieste rimaste oggi (dato del servizio)' };
+  const resto = Math.max(0, lim - b.n);
+  return { pct: Math.round(100 * resto / lim), stato: pausa, testo: 'circa ' + resto + ' su ' + lim + ' richieste oggi (stima: ' + b.n + ' usate da Orbis)' };
+}
+function contaUso(sl, info) {
+  const b = bt(sl.id); b.n++; b.errore = ''; b.pausa = 0; b.ts = Date.now();
+  if (info && info.rem != null) { b.rem = info.rem; b.tot = info.tot; } else if (b.rem != null) b.rem = Math.max(0, b.rem - 1);
+  salva('batt');
+}
+function segnaErrore(sl, e) {
+  const b = bt(sl.id);
+  if (e.codice === 401 || e.codice === 403) b.errore = 'chiave';
+  else if (e.codice === 429) {
+    if (/per day|daily|giornalier|quota|RPD|tokens per day/i.test(e.raw || '') && !/per minute|RPM/i.test(e.raw || '')) b.esaurita = true;
+    else b.pausa = Date.now() + Math.min(900, Math.max(20, e.retry || 60)) * 1000;
+  }
+  salva('batt');
+}
+async function provaSlot(sl, pulito, system, opz) {
+  const info = {};
+  if (!sl.model) await scegliModelloSlot(sl);
+  const prova = () => chiama(sl.provider, sl.key, sl.model, pulito, system, opz.max || 1200, opz.temp == null ? 0.6 : opz.temp, info);
+  let t;
+  try { t = await prova(); }
+  catch (e) {
+    if (e.codice === 404 || (e.codice === 400 && /modello|model/i.test(e.message + (e.raw || '')))) { // modello ritirato: ne cerco uno valido
+      const vecchio = sl.model, nuovo = await scegliModelloSlot(sl);
+      if (nuovo && nuovo !== vecchio) t = await prova(); else throw e;
+    } else throw e;
+  }
+  contaUso(sl, info);
+  return t;
+}
+async function verificaSlot(sl) {
+  sl.model = ''; setModello(sl.id, '');
+  const m = await scegliModelloSlot(sl), info = {};
+  await chiama(sl.provider, sl.key, m, [{ role: 'user', content: 'Rispondi solo: ok' }], 'Rispondi brevissimo.', 20, 0.2, info);
+  const b = bt(sl.id); b.esaurita = false; b.errore = ''; b.pausa = 0; contaUso(sl, info);
+  return m;
 }
 
 async function chiediIA(msgs, system, opz) {
@@ -229,18 +321,21 @@ async function chiediIA(msgs, system, opz) {
     else pulito.push({ role: m.role, content: m.content });
   });
   if (modoAccount) return await chiediServer(pulito, system, opz);
-  if (!S.cfg.key) throw new ErroreIA('Manca la chiave dell’IA: inseriscila in Impostazioni.', 401);
-  if (!S.cfg.model) await scegliModello();
-  const prova = () => chiama(S.cfg.provider, S.cfg.key, S.cfg.model, pulito, system, opz.max || 1200, opz.temp == null ? 0.6 : opz.temp);
-  try { return await prova(); }
-  catch (e) {
-    if (e.codice === 404 || (e.codice === 400 && /modello/i.test(e.message))) { // modello ritirato: ne cerco uno valido
-      const vecchio = S.cfg.model;
-      const nuovo = await scegliModello();
-      if (nuovo && nuovo !== vecchio) return await prova();
+  const tutte = slots();
+  if (!tutte.length) throw new ErroreIA('Manca la chiave dell’IA: inseriscila in Impostazioni.', 401);
+  const lista = tutte.filter(usabile);
+  if (!lista.length) throw new ErroreIA('Tutte le chiavi sono in pausa o hanno finito il limite di oggi: guarda la batteria in Impostazioni.', 429);
+  let ultimo = null;
+  for (let i = 0; i < lista.length; i++) {
+    try { return await provaSlot(lista[i], pulito, system, opz); }
+    catch (e) {
+      if (!(e instanceof ErroreIA)) throw e;
+      ultimo = e;
+      if (e.codice === 429 || e.codice === 401 || e.codice === 403 || e.codice === 0 || e.codice >= 500) { segnaErrore(lista[i], e); continue; }
+      throw e;
     }
-    throw e;
   }
+  throw ultimo;
 }
 async function chiediJSON(prompt, system, max, scopo) {
   const t = await chiediIA([{ role: 'user', content: prompt }], system, { max: max || 3000, temp: 0.4, scopo: scopo || 'chat' });
@@ -360,7 +455,7 @@ function iniziaAccount() {
 
 
 /* ======================= aggiornamenti ======================= */
-const VERSIONE = 5;
+const VERSIONE = 6, VERSIONE_NOME = '5.1';
 let ultimoControllo = 0, nuovaVersione = 0;
 async function cercaAggiornamento(forza) {
   if (location.protocol === 'file:') return 0;
@@ -998,6 +1093,44 @@ function applicaCodice(testo) {
 }
 function applicaTinta() { document.documentElement.style.setProperty('--tinta', S.cfg.tinta || '#ffffff'); }
 
+function cartaBatterie() {
+  const tutte = slots();
+  let h = '<div class="card"><h3>Batteria dell’IA</h3>';
+  if (!tutte.length) h += '<p>Inserisci una chiave qui sopra, poi puoi aggiungerne altre: se una finisce, Orbis passa alla successiva.</p>';
+  tutte.forEach((sl, i) => {
+    const bat = batteria(sl), liv = bat.pct > 50 ? 'alta' : bat.pct > 20 ? 'media' : 'bassa', b = bt(sl.id);
+    const stato = sl.on === false ? '<span class="badge neutro">Spenta</span>' : bat.stato === 'chiave' ? '<span class="badge urgente">Chiave non valida</span>' : bat.stato === 'esaurita' ? '<span class="badge urgente">Esaurita</span>' : bat.stato === 'pausa' ? '<span class="badge neutro">In pausa fino alle ' + pad(new Date(b.pausa).getHours()) + ':' + pad(new Date(b.pausa).getMinutes()) + '</span>' : (i === 0 ? '<span class="badge">In uso</span>' : '<span class="badge neutro">Di riserva</span>');
+    h += '<div class="bat-riga' + (sl.on === false ? ' spenta' : '') + '"><div class="bat-t"><b>' + esc(nomeSlot(sl)) + '</b> <span class="piccolo-testo">' + (sl.nome ? esc((PROV[sl.provider] || PROV.groq).nome) : '') + (sl.main ? (sl.nome ? ' · ' : '') + 'principale' : '') + '</span> ' + stato + '</div>' +
+      '<div class="bat"><i class="' + liv + '" style="width:' + Math.max(2, bat.pct) + '%"></i><span>' + bat.pct + '%</span></div>' +
+      '<div class="bat-s">' + esc(bat.testo) + (sl.model ? '<br>Modello: ' + esc(sl.model) : '') + '</div>' +
+      (sl.main ? '' : '<div class="azioni"><button class="btn piccolo" data-az="chiave-verifica" data-id="' + sl.id + '">Verifica</button><button class="btn piccolo" data-az="chiave-su" data-id="' + sl.id + '">▲ Su</button><button class="btn piccolo" data-az="chiave-on" data-id="' + sl.id + '">' + (sl.on === false ? 'Accendi' : 'Spegni') + '</button><button class="btn piccolo pericolo" data-az="chiave-del" data-id="' + sl.id + '">Elimina</button></div>') + '</div>';
+  });
+  h += '<button class="btn largo" data-az="nuova-chiave">+ Aggiungi un’altra chiave</button>' +
+    '<p>Orbis usa le chiavi nell’ordine in cui le vedi: se una è in pausa o ha finito il limite, passa da sola alla successiva. Dove il servizio comunica i limiti la batteria è esatta, altrimenti è una stima (puoi correggere il limite giornaliero di ogni chiave). Ogni «Verifica» usa 1 richiesta.</p></div>';
+  return h;
+}
+function foglioChiave() {
+  const c = apriFoglio('<h2>Aggiungi una chiave</h2>' +
+    '<div class="campo"><label>Servizio</label><select id="ck-prov">' + Object.keys(PROV).map(p => '<option value="' + p + '">' + PROV[p].nome + '</option>').join('') + '</select></div>' +
+    '<p class="piccolo-testo" id="ck-link"></p>' +
+    '<div class="campo"><label>Chiave</label><input id="ck-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
+    '<div class="campo"><label>Nome (facoltativo)</label><input id="ck-nome" maxlength="30" placeholder="Per esempio: Groq di Marco"></div>' +
+    '<div class="campo"><label>Richieste al giorno (stima, facoltativo)</label><input id="ck-lim" type="number" min="1" inputmode="numeric" placeholder="automatico"></div>' +
+    '<div class="azioni"><button class="btn pri" id="ck-salva">Salva e verifica</button><button class="btn" data-az="chiudi-foglio">Annulla</button></div><p class="piccolo-testo" id="ck-stato"></p>');
+  const link = () => { const p = PROV[$('#ck-prov', c).value]; $('#ck-link', c).innerHTML = 'Dove prenderla: <a href="' + p.url + '" target="_blank" rel="noopener">' + p.url.replace('https://', '') + '</a> — ' + esc(p.nota) + '.'; $('#ck-key', c).placeholder = p.ph; };
+  $('#ck-prov', c).onchange = link; link();
+  $('#ck-salva', c).onclick = async () => {
+    const key = $('#ck-key', c).value.trim(); if (key.length < 8) { toast('Incolla la chiave.'); return; }
+    const sl = { id: nuovoId(), provider: $('#ck-prov', c).value, key, model: '', nome: $('#ck-nome', c).value.trim(), on: true, lim: parseInt($('#ck-lim', c).value, 10) || 0 };
+    if (slots().some(x => x.key === key)) { toast('Questa chiave c’è già.'); return; }
+    S.chiavi.push(sl); salva('chiavi');
+    const st = $('#ck-stato', c); $('#ck-salva', c).disabled = true; st.textContent = 'Controllo la chiave…';
+    try { const m = await verificaSlot(sl); toast('✓ Chiave aggiunta. Modello: ' + m, 4000); }
+    catch (e) { toast('Chiave salvata, ma: ' + e.message, 6000); }
+    chiudiFoglio(); if (vistaCorr === 'impostazioni') renderImpostazioni();
+  };
+}
+
 function renderImpostazioni() {
   const v = $('#v-impostazioni');
   const voci = vociItaliane();
@@ -1010,14 +1143,13 @@ function renderImpostazioni() {
       (a.piano === 'plus' ? '' : '<p>Il piano Plus aggiunge lo studio con IA, i riassunti e più messaggi al giorno.</p>') +
       '<button class="btn largo" data-az="esci">Esci da questo telefono</button></div>';
   } else {
-    h += '<div class="card"><h3>Intelligenza artificiale</h3>' +
-    '<div class="campo"><label>Servizio</label><select data-cfg="provider"><option value="groq"' + (gr ? ' selected' : '') + '>Groq (consigliato, gratuito)</option><option value="gemini"' + (gr ? '' : ' selected') + '>Google Gemini (gratuito)</option></select></div>' +
-    '<div class="campo"><label>Chiave</label><div class="riga"><input data-cfg="key" id="in-chiave" type="password" value="' + esc(S.cfg.key) + '" placeholder="' + (gr ? 'gsk_…' : 'AIza…') + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+    h += '<div class="card"><h3>Chiave principale</h3>' +
+    '<div class="campo"><label>Servizio</label><select data-cfg="provider">' + Object.keys(PROV).map(p => '<option value="' + p + '"' + (S.cfg.provider === p ? ' selected' : '') + '>' + PROV[p].nome + (p === 'groq' ? ' (consigliato)' : '') + '</option>').join('') + '</select></div>' +
+    '<div class="campo"><label>Chiave</label><div class="riga"><input data-cfg="key" id="in-chiave" type="password" value="' + esc(S.cfg.key) + '" placeholder="' + (PROV[S.cfg.provider] || PROV.groq).ph + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
     '<button class="btn piccolo fisso" data-az="mostra-chiave">Mostra</button></div></div>' +
     '<div class="campo"><label>Modello (si sceglie da solo)</label><input data-cfg="model" value="' + esc(S.cfg.model) + '" placeholder="automatico" autocapitalize="off" autocorrect="off"></div>' +
     '<button class="btn largo" data-az="verifica-chiave">Verifica la chiave</button><p id="stato-chiave" class="' + (statoChiave.charAt(0) === '✓' ? 'stato-ok' : 'stato-err') + '">' + esc(statoChiave) + '</p>' +
-    '<p>' + (gr ? 'Chiave gratuita senza carta: <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> → accedi → «Create API Key». Groq non usa le tue conversazioni per addestrare i modelli.'
-      : 'Chiave gratuita: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Nel piano gratuito Google può usare i contenuti per migliorare i suoi prodotti: meglio Groq per cose personali.') + '</p></div>';
+    '<p>Dove prenderla: <a href="' + (PROV[S.cfg.provider] || PROV.groq).url + '" target="_blank" rel="noopener">' + (PROV[S.cfg.provider] || PROV.groq).url.replace('https://', '') + '</a> — ' + (PROV[S.cfg.provider] || PROV.groq).nota + '.</p></div>' + cartaBatterie();
   }
   h += '<div class="card"><h3>Su di te</h3><div class="campo"><label>Come ti chiamo?</label><input data-cfg="nome" value="' + esc(S.cfg.nome) + '" placeholder="Il tuo nome" maxlength="40"></div></div>';
   h += '<div class="card"><h3>Voce</h3><div class="riga"><label for="in-parla">Leggi le risposte ad alta voce</label><input id="in-parla" type="checkbox" class="fisso" data-cfg="parla"' + (S.cfg.parla ? ' checked' : '') + '></div>' +
@@ -1035,7 +1167,7 @@ function renderImpostazioni() {
     '<button class="btn largo" data-az="crea-codice">Crea il codice</button><div id="zona-codice"></div>' +
     '<div class="campo"><label>Hai ricevuto un codice?</label><input id="in-codice" placeholder="Incolla qui il codice ORBIS1.…" autocapitalize="off" autocorrect="off"></div><button class="btn largo" data-az="applica-codice">Applica il codice</button></div>';
   }
-  h += '<div class="card"><h3>Versione</h3><p>Orbis versione ' + VERSIONE + '. I tuoi dati non vengono toccati dagli aggiornamenti.</p><button class="btn largo" data-az="cerca-agg">Cerca aggiornamenti</button></div>';
+  h += '<div class="card"><h3>Versione</h3><p>Orbis versione ' + VERSIONE_NOME + '. I tuoi dati non vengono toccati dagli aggiornamenti.</p><button class="btn largo" data-az="cerca-agg">Cerca aggiornamenti</button></div>';
   h += '<div class="card"><h3>I tuoi dati</h3><p>Tutto resta su questo telefono. Fai ogni tanto un backup: se cancelli i dati del browser, li perdi.</p>' +
     '<div class="azioni"><button class="btn" data-az="esporta-backup">Esporta backup</button><button class="btn" data-az="importa-backup">Importa backup</button></div>' +
     '<input id="file-backup" type="file" accept=".json,application/json" hidden>' +
@@ -1431,11 +1563,21 @@ const AZ = {
   'nuovo-mazzo': () => foglioNuovoMazzo('', ''),
   mazzo: el => foglioMazzo(el.dataset.id),
   'mostra-chiave': el => { const i = $('#in-chiave'); const nascosta = i.type === 'password'; i.type = nascosta ? 'text' : 'password'; el.textContent = nascosta ? 'Nascondi' : 'Mostra'; },
+  'nuova-chiave': () => foglioChiave(),
+  'chiave-verifica': async el => {
+    const sl = S.chiavi.find(x => x.id === el.dataset.id); if (!sl) return;
+    el.disabled = true; el.textContent = '…';
+    try { const m = await verificaSlot(sl); toast('✓ Funziona. Modello: ' + m, 3500); } catch (e) { toast(e.message, 5000); }
+    renderImpostazioni();
+  },
+  'chiave-su': el => { const i = S.chiavi.findIndex(x => x.id === el.dataset.id); if (i > 0) { const t = S.chiavi[i]; S.chiavi[i] = S.chiavi[i - 1]; S.chiavi[i - 1] = t; salva('chiavi'); } renderImpostazioni(); },
+  'chiave-on': el => { const c = S.chiavi.find(x => x.id === el.dataset.id); if (c) { c.on = c.on === false; salva('chiavi'); } renderImpostazioni(); },
+  'chiave-del': el => { if (!confirm('Eliminare questa chiave da Orbis?')) return; S.chiavi = S.chiavi.filter(x => x.id !== el.dataset.id); salva('chiavi'); renderImpostazioni(); },
   'verifica-chiave': async el => {
     const st = $('#stato-chiave');
     if (!S.cfg.key) { statoChiave = 'Inserisci prima la chiave.'; st.className = 'stato-err'; st.textContent = statoChiave; return; }
     el.disabled = true; st.className = ''; st.textContent = 'Controllo…';
-    try { S.cfg.model = ''; const m = await scegliModello(); await chiediIA([{ role: 'user', content: 'Rispondi solo: ok' }], 'Rispondi brevissimo.', { max: 20 }); statoChiave = '✓ Tutto a posto. Modello: ' + m; }
+    try { const m = await verificaSlot(slots()[0]); statoChiave = '✓ Tutto a posto. Modello: ' + m; }
     catch (e) { statoChiave = e.message; }
     if (vistaCorr === 'impostazioni') renderImpostazioni();
   },
@@ -1616,5 +1758,5 @@ function avvia() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
 
 // per le prove automatiche
-window.__orbis = { vai: mostraVista, S, creaIcs, estraiAzioni, eseguiAzione, migliore, leggiCodice, creaCodice, md, ricorre };
+window.__orbis = { vai: mostraVista, slots, batteria, bt, chiediIA, S, creaIcs, estraiAzioni, eseguiAzione, migliore, leggiCodice, creaCodice, md, ricorre };
 })();
