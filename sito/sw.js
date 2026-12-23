@@ -1,6 +1,6 @@
 /* Service worker di Orbis: tiene l'app disponibile anche senza internet.
    Strategia: prima la rete (così gli aggiornamenti arrivano subito), se manca internet usa la copia salvata. */
-const CACHE = 'orbis-v9';
+const CACHE = 'orbis-v10';
 const FILE = ['./', 'index.html', 'style.css', 'app.js', 'creafile.js', 'qr.js', 'strumenti.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
@@ -12,6 +12,7 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
+  if (r.method === 'POST' && u.origin === self.location.origin && /\/condividi$/.test(u.pathname)) { e.respondWith(ricevi(r)); return; }
   if (r.method !== 'GET' || u.origin !== self.location.origin) return; // le richieste all'IA non si toccano
   e.respondWith(
     fetch(r.mode === 'navigate' ? r : new Request(r, { cache: 'no-cache' })).then(resp => {
@@ -55,3 +56,14 @@ self.addEventListener('notificationclick', e => {
     return self.clients.openWindow('./#vai=' + vai);
   }));
 });
+
+/* ---- "Condividi" del telefono: l'immagine resta sul telefono finche' non la invii in chat ---- */
+async function ricevi(r) {
+  try {
+    const d = await r.formData(), f = d.get('immagine'), testo = ['title', 'text', 'url'].map(k => d.get(k)).filter(x => typeof x === 'string' && x).join('\n');
+    const c = { ts: Date.now(), testo };
+    if (f && f.size && f.size < 40e6) { c.buf = await f.arrayBuffer(); c.tipo = f.type || 'image/jpeg'; }
+    if (c.buf || testo) await idb('readwrite', o => o.put(c, 'condiviso'));
+  } catch (e) { /* si apre Orbis e basta */ }
+  return Response.redirect('./', 303);
+}

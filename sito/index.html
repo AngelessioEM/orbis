@@ -27,6 +27,15 @@
         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
       </button>
     </div>
+    <div id="live" class="live" hidden>
+      <video id="live-v" playsinline muted autoplay data-az="live-grande"></video>
+      <div class="live-et"><i></i><span id="live-et"></span></div>
+      <div class="live-b">
+        <button type="button" id="live-luce" data-az="live-luce" aria-label="Luce" hidden><svg viewBox="0 0 24 24"><path d="M13 3L6 13h5l-1 8 7-10h-5z"/></svg></button>
+        <button type="button" id="live-gira" data-az="live-gira" aria-label="Cambia fotocamera"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/></svg></button>
+        <button type="button" class="stop" data-az="live-stop" aria-label="Spegni"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
     <div id="mascotte-box" data-az="coccola" data-stato="idle">
       <div class="anello-ascolto"></div>
       <div class="pensiero"><i></i><i></i><i></i></div>
@@ -98,8 +107,13 @@
     </div>
     <div id="messaggi" class="messaggi"></div>
     <div id="suggerimenti" class="suggerimenti"></div>
+    <div id="allegato" class="allegato" hidden></div>
+    <input id="file-foto" type="file" accept="image/*" hidden>
     <form id="compositore" class="compositore" autocomplete="off">
-      <textarea id="campo" rows="1" placeholder="Scrivi o parla con Orbis…" enterkeyhint="send"></textarea>
+      <button type="button" id="btn-vedi" class="btn-tondo" data-az="vedi" aria-label="Fai vedere a Orbis">
+        <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg>
+      </button>
+      <textarea id="campo" rows="1" placeholder="Scrivi o parla…" enterkeyhint="send"></textarea>
       <button type="button" id="btn-mic" class="btn-tondo" data-az="mic" aria-label="Parla">
         <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
       </button>
