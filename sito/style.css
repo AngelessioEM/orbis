@@ -456,3 +456,19 @@ body.tastiera .live{height:110px}
 .ob-cal button.oggi{background:rgba(155,107,255,.3)}.ob-cal button[disabled]{opacity:.35}
 .ob-cal .ob-lunina{width:24px;height:24px}
 .ob-h{display:flex;align-items:center;gap:8px}.ob-sotto{margin-top:8px}
+
+/* ---- v9: portafoglio ---- */
+.pf-r{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:8px;padding:5px 0}
+.pf-t{display:grid;place-items:center;font-size:13px;font-weight:700;color:#20143a;white-space:nowrap}
+.pf-m{width:46px;height:46px;border-radius:50%;justify-self:center;font-size:11px;background:#d9b45b;box-shadow:inset 0 0 0 3px rgba(0,0,0,.14)}
+.pf-1,.pf-2,.pf-5{background:#cf8a5e}
+.pf-100{background:radial-gradient(circle,#d8dbe2 58%,#d9b45b 60%);font-size:13px}.pf-200{background:radial-gradient(circle,#e2c067 58%,#cfd3db 60%);font-size:13px}
+.pf-b{width:58px;height:34px;border-radius:5px;background:#b9c0c4;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.pf-1000{background:#e98f86}.pf-2000{background:#8fb4ea}.pf-5000{background:#f0ab62}.pf-10000{background:#93cc93}.pf-20000{background:#ecd26e}.pf-50000{background:#c79be0}
+.pf-s{font-size:14px;color:var(--acc2);text-align:right;overflow-wrap:anywhere}
+.pf-p{display:flex;align-items:center;gap:4px}
+.pf-p button{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.1);border:1px solid var(--linea);font-size:22px;line-height:1}
+.pf-p button:active{background:var(--acc)}.pf-p button[disabled]{opacity:.35}
+.pf-p input{width:52px;height:44px;padding:4px;text-align:center}
+.pf-c{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:8px;align-items:center;margin:8px 0}.pf-c [data-i]{text-align:right}
+.pf-c .btn{min-width:44px;min-height:44px}

@@ -51,10 +51,11 @@ const S = {
   giorni: Arch.leggi('giorni', []),
   lista: Arch.leggi('lista', []),
   spese: Arch.leggi('spese', []),
+  portafoglio: Arch.leggi('portafoglio', []),
   orario: Arch.leggi('orario', []),
   preferiti: Arch.leggi('preferiti', [])
 };
-const DATI = ['eventi', 'appunti', 'studio', 'attivita', 'abitudini', 'esami', 'voti', 'focus', 'giorni', 'lista', 'spese', 'orario', 'preferiti', 'obiettivi', 'obPiene'];
+const DATI = ['eventi', 'appunti', 'studio', 'attivita', 'abitudini', 'esami', 'voti', 'focus', 'giorni', 'lista', 'spese', 'orario', 'preferiti', 'obiettivi', 'obPiene', 'portafoglio'];
 const salva = k => { Arch.scrivi(k, S[k]); if (k === 'eventi' || k === 'attivita' || k === 'abitudini' || k === 'esami' || k === 'obiettivi' || k === 'obPiene' || k === 'cfg') programmaAvvisi(); };
 
 let toastT = null;
@@ -523,7 +524,7 @@ function iniziaAccount() {
 
 
 /* ======================= aggiornamenti ======================= */
-const VERSIONE = 10, VERSIONE_NOME = '8';
+const VERSIONE = 11, VERSIONE_NOME = '9';
 let ultimoControllo = 0, nuovaVersione = 0;
 async function cercaAggiornamento(forza) {
   if (location.protocol === 'file:') return 0;

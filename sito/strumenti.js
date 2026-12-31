@@ -226,6 +226,51 @@ T.fusi = box => {
   box.innerHTML = card('<div class="due">' + inp('fu-d', 'Data', 'type="date" value="' + ymd(ora) + '"') + inp('fu-o', 'Ora (qui)', 'type="time" value="' + pad(ora.getHours()) + ':' + pad(ora.getMinutes()) + '"') + '</div>') + '<div class="card" id="fu-r"></div>';
   vivo(box, () => { const d = daYmd($('#fu-d', box).value || ymd(ora)), o = ($('#fu-o', box).value || '00:00').split(':'); d.setHours(o[0], o[1]); mostra(box, 'fu-r', Z.map(z => { const l = d.toLocaleDateString('it-IT', { timeZone: z[0], weekday: 'short', day: 'numeric', month: 'short' }); return '<div class="riga-kv"><span>' + z[1] + '<small> ' + l + '</small></span><b>' + d.toLocaleTimeString('it-IT', { timeZone: z[0], hour: '2-digit', minute: '2-digit' }) + '</b></div>'; }).join('')); });
 };
+/* portafoglio: [{ id: 'contanti', pezzi: { centesimi: quanti } }, { id, nome, cent }...]. Tutto in centesimi, cosi' i totali sono esatti */
+const MONETE = [1, 2, 5, 10, 20, 50, 100, 200], BANCONOTE = [500, 1000, 2000, 5000, 10000, 20000, 50000];
+const taglio = c => (c < 100 ? c + ' cent' : c / 100 + ' €');
+const aCent = v => { const t = String(v == null ? '' : v).replace(/[€\s]/g, '').replace(/−/g, '-'), n = /^-?\d{1,3}(\.\d{3})+$/.test(t) ? Number(t.replace(/\./g, '')) : t ? num(t) : NaN; return isFinite(n) && Math.abs(n) < 1e9 ? Math.round(n * 100) : NaN; };
+const scrittoEuro = c => (c / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+T.portafoglio = box => {
+  const contanti = () => { let c = S.portafoglio.find(x => x.id === 'contanti'); if (!c) { c = { id: 'contanti', pezzi: {} }; S.portafoglio.unshift(c); } if (!c.pezzi) c.pezzi = {}; return c; };
+  const carte = () => S.portafoglio.filter(x => x.id !== 'contanti'), quanti = c => contanti().pezzi[c] || 0;
+  const passo = c => '<div class="pf-r"><span class="pf-t ' + (c < 500 ? 'pf-m' : 'pf-b') + ' pf-' + c + '">' + taglio(c) + '</span><span class="pf-s" data-s="' + c + '"></span><div class="pf-p"><button type="button" data-c="' + c + '" data-v="-1" aria-label="Togli ' + taglio(c) + '">−</button><input data-q="' + c + '" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="Quanti pezzi da ' + taglio(c) + '"><button type="button" data-c="' + c + '" data-v="1" aria-label="Aggiungi ' + taglio(c) + '">+</button></div></div>';
+  const kv = (n, id) => '<div class="riga-kv"><span>' + n + '</span><b id="' + id + '"></b></div>';
+  box.innerHTML = card('<p>Totale di tutto</p><div class="grande" id="pf-tot"></div>' + kv('Contanti', 'pf-con') + kv('Carte', 'pf-car')) +
+    card('<div class="etichetta">Monete</div>' + MONETE.map(passo).join('') + '<div class="etichetta">Banconote</div>' + BANCONOTE.map(passo).join('') + kv('Totale contanti', 'pf-con2') + btn('pf-z', 'Azzera i contanti', 'largo'), 'Contanti') +
+    card('<div id="pf-carte"></div>' + kv('Totale carte', 'pf-car2') + '<div class="due">' + inp('pf-n', 'Nuova carta', 'maxlength="30" placeholder="Nome della carta"') + inn('pf-i', 'Quanto c’è (€)', '', '0,00') + '</div>' + btn('pf-a', 'Aggiungi carta', 'pri largo') + '<p>Basta un nome per riconoscerla: non scrivere il numero della carta.</p>', 'Carte');
+  const conta = () => {
+    let con = 0; MONETE.concat(BANCONOTE).forEach(c => { const n = quanti(c); con += n * c; $('[data-s="' + c + '"]', box).textContent = n ? euro(n * c / 100) : ''; $('[data-c="' + c + '"][data-v="-1"]', box).disabled = !n; });
+    const car = carte().reduce((a, x) => a + (x.cent || 0), 0);
+    [['pf-tot', con + car], ['pf-con', con], ['pf-con2', con], ['pf-car', car], ['pf-car2', car]].forEach(x => { $('#' + x[0], box).textContent = euro(x[1] / 100); });
+  };
+  const metti = (c, n) => { n = Math.min(99999, Math.max(0, n)); const p = contanti().pezzi; if (n) p[c] = n; else delete p[c]; salva('portafoglio'); conta(); };
+  const campi = () => $$('[data-q]', box).forEach(i => { i.value = quanti(i.dataset.q); });
+  $$('[data-c]', box).forEach(b => { b.onclick = () => { const c = b.dataset.c; metti(c, quanti(c) + Number(b.dataset.v)); $('[data-q="' + c + '"]', box).value = quanti(c); }; });
+  $$('[data-q]', box).forEach(i => {
+    i.onfocus = () => i.select(); i.onblur = () => { i.value = quanti(i.dataset.q); };
+    i.oninput = () => { i.value = i.value.replace(/\D/g, ''); metti(i.dataset.q, Number(i.value) || 0); };
+  });
+  tap(box, 'pf-z', () => { if (!confirm('Azzerare tutti i contanti? Le carte restano.')) return; contanti().pezzi = {}; salva('portafoglio'); campi(); conta(); });
+  const disCarte = () => {
+    const l = carte();
+    $('#pf-carte', box).innerHTML = l.length ? l.map(x => '<div class="pf-c"><input data-n="' + esc(x.id) + '" value="' + esc(x.nome) + '" maxlength="30" autocomplete="off" aria-label="Nome della carta"><input data-i="' + esc(x.id) + '" value="' + scrittoEuro(x.cent || 0) + '" inputmode="decimal" autocomplete="off" aria-label="Quanto c’è su ' + esc(x.nome) + '"><button class="btn piccolo fisso" data-x="' + esc(x.id) + '" aria-label="Elimina ' + esc(x.nome) + '">✕</button></div>').join('') : '<div class="vuoto">Nessuna carta. Aggiungine quante ne vuoi qui sotto.</div>';
+    const di = id => S.portafoglio.find(x => x.id === id);
+    $$('[data-n]', box).forEach(i => { i.onchange = () => { const x = di(i.dataset.n); x.nome = i.value.trim() || x.nome; i.value = x.nome; salva('portafoglio'); }; });
+    $$('[data-i]', box).forEach(i => {
+      const x = di(i.dataset.i); i.onfocus = () => i.select();
+      i.oninput = () => { const c = i.value.trim() ? aCent(i.value) : 0; if (isNaN(c)) return; x.cent = c; salva('portafoglio'); conta(); };
+      i.onchange = () => { if (i.value.trim() && isNaN(aCent(i.value))) toast('Importo non valido: resta ' + euro((x.cent || 0) / 100) + '.'); i.value = scrittoEuro(x.cent || 0); };
+    });
+    $$('[data-x]', box).forEach(b => { b.onclick = () => { const x = di(b.dataset.x); if (!confirm('Eliminare “' + x.nome + '” dal portafoglio?')) return; S.portafoglio = S.portafoglio.filter(y => y !== x); salva('portafoglio'); disCarte(); conta(); }; });
+  };
+  tap(box, 'pf-a', () => {
+    const n = $('#pf-n', box), i = $('#pf-i', box), c = i.value.trim() ? aCent(i.value) : 0;
+    if (!n.value.trim()) { toast('Dai un nome alla carta.'); return; } if (isNaN(c)) { toast('Scrivi un importo valido.'); return; }
+    contanti(); S.portafoglio.push({ id: nuovoId(), nome: n.value.trim(), cent: c }); salva('portafoglio'); n.value = ''; i.value = ''; disCarte(); conta(); toast('Carta aggiunta.');
+  });
+  campi(); disCarte(); conta();
+};
 T.giorni = box => {
   const dis = () => {
     const l = S.giorni.map(g => [g, Math.round((daYmd(g.data) - daYmd(ymd(new Date()))) / 864e5)]).sort((a, b) => (a[1] < 0) - (b[1] < 0) || Math.abs(a[1]) - Math.abs(b[1]));
@@ -378,7 +423,7 @@ T.ricetta = conIA({ nome: 'Ricetta', et: 'Che cosa hai in casa?', ph: 'uova, zuc
 /* ---------- elenco per il Menu ---------- */
 const I = {
   attivita: '<path d="M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8M12 20h8M4 20h3"/>', obiettivi: '<path d="M19 14.500A8 8 0 1 1 9.500 5a6.500 6.500 0 0 0 9.500 9.500z"/><path d="M14.500 6.500l1.800 1.800L20 4.500"/>', abitudini: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 4 4 1-2 1-5 0-8z"/>', appunti: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>', agenda: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', giorni: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M11 13l2-1v6"/>',
-  lista: '<path d="M4 5h2l2 10h9l2-7H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="16" cy="19" r="1.5"/>', spese: '<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 7l11-3v3"/><circle cx="16" cy="13.500" r="1"/>', studio: '<path d="M3 8l9-4 9 4-9 4zM7 10.500V15c0 1.500 2.500 3 5 3s5-1.500 5-3v-4.500"/>', esami: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v4M8 20h8"/>', orario: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 9v11M14 9v11M4 14h16"/>', file: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M12 11v6M9 14h6"/>',
+  lista: '<path d="M4 5h2l2 10h9l2-7H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="16" cy="19" r="1.5"/>', portafoglio: '<rect x="3" y="10" width="18" height="10" rx="2"/><circle cx="12" cy="15" r="2"/><path d="M5.500 7h13M8 4h8"/>', spese: '<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 7l11-3v3"/><circle cx="16" cy="13.500" r="1"/>', studio: '<path d="M3 8l9-4 9 4-9 4zM7 10.500V15c0 1.500 2.500 3 5 3s5-1.500 5-3v-4.500"/>', esami: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v4M8 20h8"/>', orario: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 9v11M14 9v11M4 14h16"/>', file: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M12 11v6M9 14h6"/>',
   calcolatrice: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>', convertitore: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>', percentuali: '<path d="M6 18L18 6"/><circle cx="7.500" cy="7.500" r="2.500"/><circle cx="16.500" cy="16.500" r="2.500"/>', dividi: '<circle cx="8" cy="8" r="3"/><circle cx="16.500" cy="9" r="2.500"/><path d="M3 19c0-3 2-5 5-5s5 2 5 5M14 14c3-1 6 1 6 4"/>', iva: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>', proporzioni: '<path d="M4 9h6M4 15h6M14 9h6M14 15h6"/>', equazioni: '<path d="M4 6l6 6M10 6l-6 6M14 9h6M14 14h6M5 18h5"/>', medie: '<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>', date: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 15h6M12 12v6"/>', romani: '<path d="M5 6h14M5 18h14M8 6v12M12 6v12M16 6v12"/>', parole: '<path d="M4 18L8 6l4 12M5.500 14h5M15 9l2-2v11M15 18h4"/>', basi: '<path d="M6 5v5M5 5h1M5 10h2M18 14v5M17 14h1M17 19h2"/><rect x="14" y="5" width="4" height="5" rx="2"/><rect x="5" y="14" width="4" height="5" rx="2"/>',
   timer: '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l3 2M9 3h6"/>', cronometro: '<circle cx="12" cy="13" r="7"/><path d="M12 13V9M10 3h4M18 6l1.500 1.500"/>', conto: '<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>', fusi: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>', metronomo: '<path d="M9 4h6l3 16H6zM12 16l6-10M8 16h8"/>',
   righello: '<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2"/>', contatore: '<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M10.500 9.500L12.500 8v8"/>', punti: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M12 6v12M7.500 9.500v5M16 10.500h1.500v4"/>', bussola: '<circle cx="12" cy="12" r="8.500"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>', livella: '<rect x="2" y="8" width="20" height="8" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M8 8v8M16 8v8"/>', torcia: '<path d="M8 3h8v4l-2 3v11h-4V10L8 7zM8 7h8M12 13v2"/>', dadi: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01"/>',
@@ -388,7 +433,7 @@ const I = {
 };
 /* [id, nome, parole per la ricerca, vista esistente (se non e' uno strumento)] */
 const CATEGORIE = [
-  ['Organizza', [['agenda', 'Agenda', 'calendario impegni', 'agenda'], ['attivita', 'Attività', 'cose da fare todo', 'attivita'], ['abitudini', 'Abitudini', 'serie streak', 'abitudini'], ['obiettivi', 'Obiettivi', 'giornalieri settimanali mensili checklist routine', 'obiettivi'], ['appunti', 'Appunti', 'note', 'appunti'], ['giorni', 'Conta giorni', 'countdown quanto manca'], ['lista', 'Lista spesa', 'supermercato'], ['spese', 'Spese', 'soldi budget'], ['notifiche', 'Notifiche', 'avvisi promemoria', '!notifiche']]],
+  ['Organizza', [['agenda', 'Agenda', 'calendario impegni', 'agenda'], ['attivita', 'Attività', 'cose da fare todo', 'attivita'], ['abitudini', 'Abitudini', 'serie streak', 'abitudini'], ['obiettivi', 'Obiettivi', 'giornalieri settimanali mensili checklist routine', 'obiettivi'], ['appunti', 'Appunti', 'note', 'appunti'], ['giorni', 'Conta giorni', 'countdown quanto manca'], ['lista', 'Lista spesa', 'supermercato'], ['spese', 'Spese', 'soldi budget'], ['portafoglio', 'Portafoglio', 'soldi contanti carta monete banconote totale euro'], ['notifiche', 'Notifiche', 'avvisi promemoria', '!notifiche']]],
   ['Studio', [['studio', 'Mazzi e quiz', 'carte ripasso flashcard', 'studio'], ['timer', 'Timer studio', 'pomodoro concentrazione', 'studio'], ['esami', 'Esami e voti', 'media libretto', 'esami'], ['orario', 'Orario lezioni', 'scuola università'], ['file', 'Crea file', 'word excel powerpoint', '!file']]],
   ['Aiuti con l’IA', [['chat', 'Chat', 'orbis', 'chat'], ['vedi', 'Fammi vedere', 'fotocamera webcam schermo screenshot foto', '!vedi'], ['riassumi', 'Riassumi', 'sintesi'], ['spiega', 'Spiegami', 'capire'], ['traduci', 'Traduci', 'inglese lingue'], ['correggi', 'Correggi', 'grammatica errori'], ['mail', 'Scrivi mail', 'messaggio email'], ['ricetta', 'Ricetta', 'cucina cosa mangio']]],
   ['Calcolo', [['calcolatrice', 'Calcolatrice', 'scientifica'], ['convertitore', 'Convertitore', 'unità misura'], ['percentuali', 'Percentuali', 'sconto'], ['dividi', 'Dividi il conto', 'amici mancia'], ['iva', 'IVA', 'scorporo'], ['proporzioni', 'Proporzioni', ''], ['equazioni', 'Equazioni', 'secondo grado'], ['medie', 'Statistica', 'media mediana'], ['date', 'Date ed età', 'giorni tra'], ['romani', 'Numeri romani', ''], ['parole', 'Numeri in lettere', 'assegno'], ['basi', 'Basi numeriche', 'binario esadecimale']]],
