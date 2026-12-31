@@ -40,6 +40,8 @@ const S = {
   studio: Arch.leggi('studio', []),
   attivita: Arch.leggi('attivita', []),
   abitudini: Arch.leggi('abitudini', []),
+  obiettivi: Arch.leggi('obiettivi', []),
+  obPiene: Arch.leggi('obPiene', []),
   esami: Arch.leggi('esami', []),
   voti: Arch.leggi('voti', []),
   focus: Arch.leggi('focus', []),
@@ -52,8 +54,8 @@ const S = {
   orario: Arch.leggi('orario', []),
   preferiti: Arch.leggi('preferiti', [])
 };
-const DATI = ['eventi', 'appunti', 'studio', 'attivita', 'abitudini', 'esami', 'voti', 'focus', 'giorni', 'lista', 'spese', 'orario', 'preferiti'];
-const salva = k => { Arch.scrivi(k, S[k]); if (k === 'eventi' || k === 'attivita' || k === 'abitudini' || k === 'esami' || k === 'cfg') programmaAvvisi(); };
+const DATI = ['eventi', 'appunti', 'studio', 'attivita', 'abitudini', 'esami', 'voti', 'focus', 'giorni', 'lista', 'spese', 'orario', 'preferiti', 'obiettivi', 'obPiene'];
+const salva = k => { Arch.scrivi(k, S[k]); if (k === 'eventi' || k === 'attivita' || k === 'abitudini' || k === 'esami' || k === 'obiettivi' || k === 'obPiene' || k === 'cfg') programmaAvvisi(); };
 
 let toastT = null;
 function toast(msg, ms) {
@@ -121,8 +123,8 @@ function reazioneDa(t) {
 }
 
 /* ======================= viste e navigazione ======================= */
-const VISTE = ['oggi', 'chat', 'agenda', 'appunti', 'studio', 'impostazioni', 'altro', 'attivita', 'abitudini', 'esami', 'strumento'];
-const TAB_DI = { appunti: 'altro', studio: 'altro', attivita: 'altro', abitudini: 'altro', esami: 'altro', strumento: 'altro' };
+const VISTE = ['oggi', 'chat', 'agenda', 'appunti', 'studio', 'impostazioni', 'altro', 'attivita', 'abitudini', 'obiettivi', 'esami', 'strumento'];
+const TAB_DI = { appunti: 'altro', studio: 'altro', attivita: 'altro', abitudini: 'altro', obiettivi: 'altro', esami: 'altro', strumento: 'altro' };
 let vistaCorr = 'oggi', strumCorr = '', spegniStrum = null;
 function mostraVista(n, id) {
   if (n[0] === '#') { id = n.slice(1); n = 'strumento'; }
@@ -135,7 +137,7 @@ function mostraVista(n, id) {
   $$('#schede button').forEach(b => b.classList.toggle('attiva', b.dataset.vista === tab));
   $('#indietro').hidden = !TAB_DI[n];
   document.body.classList.remove('tastiera');
-  ({ oggi: renderOggi, chat: renderChat, agenda: renderAgenda, appunti: renderAppunti, studio: renderStudio, impostazioni: renderImpostazioni, altro: renderAltro, attivita: renderAttivita, abitudini: renderAbitudini, esami: renderEsami, strumento: renderStrumento })[n]();
+  ({ oggi: renderOggi, chat: renderChat, agenda: renderAgenda, appunti: renderAppunti, studio: renderStudio, impostazioni: renderImpostazioni, altro: renderAltro, attivita: renderAttivita, abitudini: renderAbitudini, obiettivi: OB.render, esami: renderEsami, strumento: renderStrumento })[n]();
   passoIndietro();
 }
 /* tasto Indietro di Android: chiude il foglio, torna al Menu, poi a Oggi; solo da Oggi esce */
@@ -521,7 +523,7 @@ function iniziaAccount() {
 
 
 /* ======================= aggiornamenti ======================= */
-const VERSIONE = 9, VERSIONE_NOME = '7';
+const VERSIONE = 10, VERSIONE_NOME = '8';
 let ultimoControllo = 0, nuovaVersione = 0;
 async function cercaAggiornamento(forza) {
   if (location.protocol === 'file:') return 0;
@@ -695,6 +697,7 @@ function sistemaPrompt() {
     'Per salvare un appunto: @@{"azione":"appunto","titolo":"Idee regalo","testo":"..."}@@\n' +
     'Per aggiungere una cosa da fare (anche senza orario): @@{"azione":"attivita","titolo":"Comprare il latte","scad":"2026-12-23","prio":0}@@ (scad facoltativa; prio 0 normale, 1 importante, 2 urgente). Se c’è un orario preciso usa agenda; per «ricordami di…» senza orario usa attivita.\n' +
     'Per la lista della spesa: @@{"azione":"lista","voci":["latte","uova"]}@@. Per registrare soldi già spesi: @@{"azione":"spesa","importo":12.5,"categoria":"Cibo","nota":"pizza"}@@ (categorie: ' + STR.CAT.join(', ') + ').\n' +
+    OB.ISTRUZIONI +
     'Se l’utente chiede di creare un documento Word, un foglio Excel o una presentazione PowerPoint, scrivi una breve risposta e poi UNA riga (tutta su una sola riga, con i ritorni a capo scritti come \\n dentro le stringhe JSON):\n' +
     '@@{"azione":"file","tipo":"word","titolo":"Titolo","contenuto":"# Titolo sezione\\nTesto...\\n- elenco\\n## Sottotitolo\\nTesto"}@@\n' +
     '@@{"azione":"file","tipo":"excel","titolo":"Spese","righe":[["Voce","Importo"],["Affitto",500],["Totale","=SUM(B2:B2)"]]}@@ (la prima riga è l’intestazione; i numeri senza virgolette; formule con =)\n' +
@@ -740,6 +743,7 @@ function eseguiAzione(a) {
     S.attivita.push({ id: nuovoId(), titolo, scad, prio, fatta: false, creata: Date.now(), note: '' }); salva('attivita');
     return { ok: true, t: 'Attività: ' + titolo + (scad ? ' · ' + quando(scad) : ''), vai: 'attivita' };
   }
+  if (a.azione === 'obiettivo' || a.azione === 'obiettivo_fatto') return OB.daChat(a);
   if (a.azione === 'appunto') {
     const titolo = String(a.titolo || 'Appunto').trim().slice(0, 100), testo = String(a.testo || '').trim().slice(0, 8000);
     if (!testo && !a.titolo) return null;
@@ -1036,7 +1040,7 @@ async function consegnaFile(nome, mime, testo, msg) {
    Il "piano" e' l'elenco dei prossimi avvisi. Sta sul telefono (IndexedDB) dove lo legge anche il service worker;
    al server vanno soltanto gli orari, per farsi svegliare quando Orbis e' chiusa. */
 let swReg = null;
-const cfgN = k => { const v = S.cfg[k]; return v === undefined ? { nAgenda: true, nAttivita: true, nEsami: true, nAbitudini: true, nMattina: false, nOra: '09:00', nSera: '20:30', nOraM: '08:00' }[k] : v; };
+const cfgN = k => { const v = S.cfg[k]; return v === undefined ? { nAgenda: true, nAttivita: true, nEsami: true, nAbitudini: true, nObiettivi: true, nOraO: '21:30', nMattina: false, nOra: '09:00', nSera: '20:30', nOraM: '08:00' }[k] : v; };
 function idb(modo, f) {
   return new Promise((ok, ko) => {
     let r; try { r = indexedDB.open('orbis-avvisi', 1); } catch (e) { ko(e); return; }
@@ -1072,6 +1076,7 @@ function pianoAvvisi() {
       if (att.length) p.push(att.length + (att.length === 1 ? ' cosa da fare' : ' cose da fare')); if (p.length) agg('ma', alle(d, cfgN('nOraM')), 'La tua giornata', p.join(' · '), 'oggi');
     }
   }
+  if (cfgN('nObiettivi')) OB.avvisi(agg, alle, cfgN('nOraO'));
   if (cfgN('nEsami')) S.esami.forEach(e => { if (!e.data) return; [7, 3, 1, 0].forEach(n => agg('es-' + e.id + '-' + n, alle(aggiungiGiorni(daYmd(e.data), -n), n ? cfgN('nOra') : '07:30'), e.nome, n ? (n === 1 ? 'L’esame è domani' : 'Mancano ' + n + ' giorni all’esame') : 'L’esame è oggi. In bocca al lupo!', 'esami')); });
   if (timer && timer.fine) agg('timer', timer.fine, timer.tipo === 'focus' ? 'Sessione completata' : 'Pausa finita', timer.tipo === 'focus' ? timer.durata + ' minuti' + (timer.tema ? ' di ' + timer.tema : '') : 'Si riparte?', 'studio');
   const co = Arch.leggi('conto', null); if (co && co.fine) agg('conto', co.fine, 'Tempo scaduto', co.nome || 'Il conto alla rovescia è finito', '#conto');
@@ -1140,8 +1145,8 @@ function cartaNotifiche() {
   return '<div class="card" id="carta-notifiche"><h3>Notifiche</h3>' + (!sup && !ios ? '<p>Questo browser non supporta le notifiche.</p>' :
     '<p class="' + (on ? 'stato-ok' : '') + '">' + (on ? (modoAccount ? '✓ Attive, anche a Orbis chiusa.' : '✓ Attive mentre Orbis è aperta. Per quelle ad app chiusa serve la versione con login.') : neg ? 'Bloccate dal telefono: consentile nelle impostazioni del sito.' : 'Spente.') + '</p>' + (ntMsg && !on ? '<p class="stato-err">' + esc(ntMsg) + '</p>' : '') +
     (on ? '<div class="azioni"><button class="btn" data-az="nt-prova">Prova</button>' + (modoAccount ? '<button class="btn" data-az="nt-spegni">Spegni</button>' : '') + '</div>' : '<button class="btn pri largo" data-az="notifiche">Attiva le notifiche</button>')) +
-    '<div class="etichetta">Di che cosa ti avviso</div>' + sp('nAgenda', 'Impegni in agenda') + sp('nAttivita', 'Attività in scadenza') + sp('nEsami', 'Esami (7, 3, 1 giorno prima)') + sp('nAbitudini', 'Abitudini non segnate') + sp('nMattina', 'Riepilogo del mattino') +
-    '<div class="etichetta">A che ora</div>' + or('nOra', 'Scadenze, esami, eventi di tutto il giorno') + or('nSera', 'Abitudini') + or('nOraM', 'Riepilogo del mattino') +
+    '<div class="etichetta">Di che cosa ti avviso</div>' + sp('nAgenda', 'Impegni in agenda') + sp('nAttivita', 'Attività in scadenza') + sp('nEsami', 'Esami (7, 3, 1 giorno prima)') + sp('nAbitudini', 'Abitudini non segnate') + sp('nObiettivi', 'Obiettivi: cosa manca e riepiloghi') + sp('nMattina', 'Riepilogo del mattino') +
+    '<div class="etichetta">A che ora</div>' + or('nOra', 'Scadenze, esami, eventi di tutto il giorno') + or('nSera', 'Abitudini') + or('nOraO', 'Obiettivi') + or('nOraM', 'Riepilogo del mattino') +
     '<p>Possono arrivare con un minuto o due di ritardo.' + (modoAccount ? ' Al server vanno solo gli orari, mai i titoli.' : '') + '</p></div>';
 }
 function apriDaNotifica(v) { if (sheetAperto) chiudiFoglio(); if (v[0] === '#' ? STR.T[v.slice(1)] : VISTE.indexOf(v) >= 0 && v !== 'strumento') mostraVista(v); }
@@ -1783,7 +1788,7 @@ function foglioVoto(id, pre) {
 
 function contestoV5() {
   const att = S.attivita.filter(t => !t.fatta).slice(0, 10).map(t => '- ' + t.titolo + (t.scad ? ' (entro ' + t.scad + ')' : '')).join('\n'), ex = prossimoEsame();
-  return 'Attività da fare:\n' + (att || '(nessuna)') + '\n' + (ex ? 'Prossimo esame: ' + ex.nome + ' il ' + ex.data + '.\n' : '') + '\n';
+  return 'Attività da fare:\n' + (att || '(nessuna)') + '\n' + (ex ? 'Prossimo esame: ' + ex.nome + ' il ' + ex.data + '.\n' : '') + OB.contesto() + '\n';
 }
 
 /* ---------- oggi ---------- */
@@ -1798,6 +1803,7 @@ function renderOggi() {
   if (!pushAttive() && 'Notification' in window && Date.now() - Arch.leggi('ntDopo', 0) > 7 * 864e5) h += '<div class="card nt-b"><b>🔔 Attiva le notifiche</b><div class="oggi-s">Così Orbis ti avvisa di impegni, scadenze ed esami' + (modoAccount ? ' anche quando è chiusa.' : '.') + '</div><div class="oggi-az"><button data-az="notifiche">Attiva</button><button data-az="nt-dopo">Non ora</button></div></div>';
   const pref = S.preferiti.map(STR.trova).filter(Boolean);
   if (pref.length) h += '<div class="pref-r">' + pref.map(x => '<button data-az="strumento" data-id="' + x.id + '"><i>' + STR.icona(x.id) + '</i>' + x.nome + '</button>').join('') + '</div>';
+  h += OB.cartaOggi();
   const lez = S.orario.filter(x => x.g === (ora.getDay() + 6) % 7).sort((a, b) => a.da.localeCompare(b.da));
   if (lez.length) h += '<div class="card"><h3>Lezioni di oggi</h3>' + lez.map(x => '<button class="oggi-r' + ((x.a || x.da) < hm ? ' passato' : '') + '" data-az="strumento" data-id="orario"><b>' + esc(x.da) + '</b> ' + esc(x.m) + (x.l ? ' · ' + esc(x.l) : '') + '</button>').join('') + '</div>';
   const ev = eventiDelGiorno(o);
@@ -1854,6 +1860,7 @@ function cercaGlobale() {
   const ha = (...t) => t.join(' ').toLowerCase().indexOf(q) >= 0, ris = [];
   S.appunti.filter(a => ha(a.titolo, a.testo)).slice(0, 5).forEach(a => ris.push(['appunto', a.id, '📝', a.titolo || 'Senza titolo', (a.testo || '').replace(/\s+/g, ' ').slice(0, 70)]));
   S.attivita.filter(t => ha(t.titolo, t.note)).slice(0, 5).forEach(t => ris.push(['attivita', t.id, '✅', t.titolo, t.fatta ? 'fatta' : t.scad ? quando(t.scad) : '']));
+  OB.attivi().filter(v => ha(v.nome, v.nota)).slice(0, 5).forEach(v => ris.push(['obiettivo', v.id, '🌙', v.nome, 'ogni ' + { g: 'giorno', s: 'settimana', m: 'mese' }[v.tipo]]));
   S.eventi.filter(e => ha(e.titolo, e.note)).slice(0, 5).forEach(e => ris.push(['evento', e.id, '📅', e.titolo, e.data + (e.ora ? ' ' + e.ora : '')]));
   S.studio.filter(d => ha(d.nome, d.carte.map(c => c.d + ' ' + c.r).join(' '))).slice(0, 5).forEach(d => ris.push(['mazzo', d.id, '🗂', d.nome, d.carte.length + ' carte']));
   S.esami.filter(e => ha(e.nome, e.note)).slice(0, 3).forEach(e => ris.push(['esame', e.id, '🎓', e.nome, tra(e.data)]));
@@ -1861,7 +1868,7 @@ function cercaGlobale() {
   r.innerHTML = tess + (ris.length ? (tess ? '<div class="etichetta">Nei tuoi dati</div>' : '') + ris.map(x => '<button class="voce" data-az="cerca-apri" data-t="' + x[0] + '" data-id="' + esc(x[1]) + '"><div class="tit">' + x[2] + ' ' + esc(x[3]) + '</div><div class="sub">' + esc(x[4]) + '</div></button>').join('') : tess ? '' : '<div class="vuoto">Nessun risultato.</div>');
 }
 function aggiornaVista() {
-  if (vistaCorr === 'oggi') renderOggi(); else if (vistaCorr === 'attivita') renderAttivita(); else if (vistaCorr === 'abitudini') renderAbitudini();
+  if (vistaCorr === 'oggi') renderOggi(); else if (vistaCorr === 'attivita') renderAttivita(); else if (vistaCorr === 'abitudini') renderAbitudini(); else if (vistaCorr === 'obiettivi') OB.render();
   else if (vistaCorr === 'esami') renderEsami(); else if (vistaCorr === 'altro') renderAltro(); else if (vistaCorr === 'studio') renderStudio();
 }
 
@@ -1974,7 +1981,7 @@ const AZ = {
   'cerca-apri': el => {
     const t = el.dataset.t, id = el.dataset.id;
     if (t === 'appunto') { mostraVista('appunti'); foglioAppunto(id); } else if (t === 'attivita') { mostraVista('attivita'); foglioAttivita(id); }
-    else if (t === 'evento') { mostraVista('agenda'); foglioEvento(id); } else if (t === 'mazzo') { mostraVista('studio'); foglioMazzo(id); } else if (t === 'esame') { mostraVista('esami'); foglioEsame(id); }
+    else if (t === 'evento') { mostraVista('agenda'); foglioEvento(id); } else if (t === 'mazzo') { mostraVista('studio'); foglioMazzo(id); } else if (t === 'esame') { mostraVista('esami'); foglioEsame(id); } else if (t === 'obiettivo') { mostraVista('obiettivi'); OB.foglio(id); }
   },
   'nuovo-evento-chat': () => { mostraVista('agenda'); foglioEvento(null); },
   'nuovo-appunto-chat': () => { mostraVista('appunti'); foglioAppunto(null); },
@@ -2105,8 +2112,10 @@ function avvia() {
   }
 }
 const STR = window.OrbisStrumenti({ $, $$, esc, pad, ymd, daYmd, aggiungiGiorni, fmtData, nuovoId, Arch, S, salva, toast, copia, suono, tieniSveglio, ios, md, chiediIA, haFunzione, consegnaFile, avvisi: programmaAvvisi });
+const OB = window.OrbisObiettivi({ $, $$, esc, ymd, daYmd, aggiungiGiorni, fmtData, nuovoId, S, salva, toast, apriFoglio, chiudiFoglio, foglioAperto: () => sheetAperto || bloccata, aggiornaVista, Mascotte });
+Object.assign(AZ, OB.AZ);
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
 
 // per le prove automatiche
-window.__orbis = { STR, statoLive: () => live && { tipo: live.tipo, lato: live.lato, attive: live.stream.getTracks().filter(t => t.readyState === 'live').length }, miglioreVista, pianoAvvisi, leggiPiano, inviaPiano, vista: () => vistaCorr + (strumCorr ? '#' + strumCorr : ''), vai: mostraVista, slots, batteria, bt, chiediIA, S, creaIcs, estraiAzioni, eseguiAzione, migliore, leggiCodice, creaCodice, md, ricorre };
+window.__orbis = { STR, OB, sistemaPrompt, statoLive: () => live && { tipo: live.tipo, lato: live.lato, attive: live.stream.getTracks().filter(t => t.readyState === 'live').length }, miglioreVista, pianoAvvisi, leggiPiano, inviaPiano, vista: () => vistaCorr + (strumCorr ? '#' + strumCorr : ''), vai: mostraVista, slots, batteria, bt, chiediIA, S, creaIcs, estraiAzioni, eseguiAzione, migliore, leggiCodice, creaCodice, md, ricorre };
 })();

@@ -430,3 +430,29 @@ body.tastiera .live{height:110px}
 .msg-img{max-width:170px;max-height:200px;border-radius:14px;margin-bottom:5px;display:block}
 .voce.vis{display:flex;align-items:center;gap:14px;width:100%;text-align:left}
 .voce.vis i{font-style:normal;font-size:26px}
+
+/* ---- v8: obiettivi ---- */
+.ob-luna{width:min(34vw,150px);height:auto;flex:none;stroke:none;stroke-width:0}
+.ob-lunina{width:22px;height:22px;flex:none;stroke-width:0}
+.ob-alto{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 2px}.ob-alto>div{min-width:0}
+.ob-giorno{font-size:28px;font-weight:700;line-height:1.1}
+.ob-punti{font-size:17px;margin:10px 0 2px}.ob-punti b{font-size:24px;color:var(--acc2)}
+.ob-barra{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 4px}
+.ob-frecce{display:flex;gap:6px;flex:none}.ob-frecce .btn-icona{width:44px;height:44px;font-size:22px;line-height:1}.ob-frecce [disabled]{opacity:.3}
+.ob-barra .btn{min-height:44px}
+.ob-testa{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}.ob-testa h3{margin:0}.ob-testa>div:first-child{min-width:0}
+.ob-sp{width:34px;height:34px;font-size:12px;font-weight:700;color:var(--testo);border-color:var(--acc)}
+.ob-sp::before{content:'';position:absolute;inset:-7px}
+.ob-sp.on{background:#f1eadb;border-color:#f1eadb}.ob-sp.on::after{left:11px;top:6px;border-color:#2a1a4a}
+.ob-sp.ob-parte{background:rgba(155,107,255,.4)}
+.ob-r .att-testo{min-height:40px;justify-content:center}
+.ob-salta{flex:none;color:var(--tenue);font-size:13px;min-height:44px;padding:0 4px}
+.ob-salto .att-tit{text-decoration:line-through}.ob-salto .att-testo,.ob-salto .ob-sp{opacity:.45}
+.ob-et{font-size:14px;font-weight:600;color:var(--acc2);margin:12px 0 2px}
+.ob-v{display:flex;justify-content:space-between;gap:12px;font-size:15px;padding:3px 0}.ob-v b{flex:none;font-weight:500;color:var(--tenue)}
+.ob-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;margin-top:8px}
+.ob-cal i{font-style:normal;font-size:12px;color:var(--tenue)}
+.ob-cal button{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:48px;padding:5px 0;border-radius:10px;font-size:12px}
+.ob-cal button.oggi{background:rgba(155,107,255,.3)}.ob-cal button[disabled]{opacity:.35}
+.ob-cal .ob-lunina{width:24px;height:24px}
+.ob-h{display:flex;align-items:center;gap:8px}.ob-sotto{margin-top:8px}
